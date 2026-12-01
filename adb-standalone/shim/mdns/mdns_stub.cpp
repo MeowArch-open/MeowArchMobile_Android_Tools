@@ -1,11 +1,17 @@
-// MeowArchMobile adb standalone build — mDNS API stubs.
+// MeowArchMobile adb standalone build — mDNS API, with no discovery backend.
 //
 // Upstream gets mDNS from two backends: openscreen (fetched from
-// chromium.googlesource.com, not an AOSP component) and mDNSResponder
-// (external/mdnsresponder, a client stub that needs the mdnsd *daemon* running
-// and talking over a Unix socket). Neither is buildable in a standalone host
-// package, so transport_mdns.cpp and mdnsresponder_client.cpp are not compiled
-// and this file provides the same internal API (see client/transport_mdns.h).
+// chromium.googlesource.com, not an AOSP component) and adbmdns (a Rust
+// zero-config stack under client/adbmdns, built with cargo + cbindgen).
+// Neither is buildable in a standalone host package, so client/transport_mdns.cpp
+// and its backends are not compiled and this file provides the same internal
+// API (see client/transport_mdns.h and adb_mdns.h).
+//
+// What is real since the 26Q2 tree: client/discovered_services.cpp is compiled,
+// so the discovered-service table, `mdns track-services` (client/mdns_tracker.cpp)
+// and the types all of that uses (ServiceInfo, ServiceInfoState, IPv4Address,
+// IPv6Address) come from upstream's own headers, unchanged. Only the backend
+// that would fill the table, and the env-var switch that turns it on, are here.
 //
 // Behaviour: mDNS discovery is off. `adb mdns check` / `adb mdns services`
 // say so, `adb server-status` reports the backend as MDNS_DISABLED, and
@@ -34,8 +40,7 @@ bool should_use_openscreen() {
 
 }  // namespace mdns
 
-void OnServiceReceiverResult(const ServiceInfo&, ServiceInfoState) {}
-
+// Upstream's entry point picks between the backends; there are none to pick.
 void init_mdns_transport_discovery() {}
 
 void mdns_cleanup() {}

@@ -9,14 +9,15 @@
 #   -DAOSP_ROOT=/path/to/aosp-adbd      (default: ../aosp-adbd)
 #
 # What it does NOT build, and why:
-#   * mDNS discovery (openscreen + mDNSResponder). soong builds those as
-#     separate prebuilt libraries from the chromium.googlesource.com/openscreen
-#     checkout and external/mdnsresponder; neither is part of the AOSP tree
-#     this project pins, and openscreen is not fetchable as an AOSP component.
-#     Instead `patches/0002-adb-host-ux.patch` compiles zero of the mDNS
-#     sources, and the client falls back to `adb connect ip:port` /
-#     `tcp:<ip>` discovery, which is what the transport layer already does
-#     when mDNS is unavailable (ADB_MDNS=0 behaves identically upstream).
+#   * mDNS discovery backends (openscreen + adbmdns). openscreen comes from
+#     the chromium.googlesource.com/openscreen checkout and adbmdns is a Rust
+#     stack under client/adbmdns built with cargo; neither is an AOSP component
+#     this project can build. None of them is compiled: shim/mdns/mdns_stub.cpp
+#     provides the backend switch and entry points (discovery off), and the
+#     client falls back to `adb connect ip:port` / `tcp:<ip>` discovery, which
+#     is what the transport layer already does when mDNS is unavailable
+#     (ADB_MDNS=0 behaves identically upstream). The discovered-service table
+#     (client/discovered_services.cpp) is upstream's own code and is linked.
 #   * fastdeploy / incremental install. They pull libandroidfw (frameworks/base
 #     — not in this tree), incfs and liblz4 streaming; both are opt-in paths
 #     (`adb install --fastdeploy`, `adb install --incremental`) that upstream
@@ -137,12 +138,10 @@ endif()
 # Idempotent: rc=1 means "already applied" (patch -N skips it), which is fine.
 #  0001  fdevent.h: include <vector> explicitly (upstream relies on a
 #        transitive include that differs between standard library versions).
-#  0002  MeowArchMobile UX integration + adb_mdns.h: declare mdns::ServiceInfo
-#        locally instead of including client/discovered_services.h, whose
-#        openscreen IPAddress types are not an AOSP component (since the 26Q2
-#        tree), and declare the transport entry point the stub provides.
-#        `adb server-status` then reports MDNS_DISABLED, which is what
-#        mdns::is_enabled() has always returned here, so adb.cpp needs no hunk.
+#  0002  MeowArchMobile UX integration. mDNS needs no hunk: adb_mdns.h and
+#        client/transport_mdns.h include upstream's own discovered_services.h,
+#        and mdns::is_enabled() in shim/mdns/mdns_stub.cpp returns false, so
+#        `adb server-status` reports MDNS_DISABLED and no backend is started.
 #  0004..0006 are Windows-only, and all three are upstream defects the cross
 #        build exposed rather than local workarounds: the wstat struct mismatch,
 #        the non-terminating root-dir walk, and the power-notification window

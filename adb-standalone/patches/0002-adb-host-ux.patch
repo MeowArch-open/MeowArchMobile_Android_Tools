@@ -1,62 +1,3 @@
-diff --git a/adb.cpp b/adb.cpp
-index a240676..7442ea9 100644
---- a/adb.cpp
-+++ b/adb.cpp
-@@ -1360,7 +1360,12 @@
-         }
-         status.set_usb_backend_forced(getenv("ADB_LIBUSB") != nullptr);
- 
--        if (using_bonjour()) {
-+        // MeowArchMobile: openscreen/mDNSResponder are not built, so
-+        // mdns::is_enabled() is always false; report that, not a backend
-+        // that is not there.
-+        if (!mdns::is_enabled()) {
-+            status.set_mdns_backend(adb::proto::AdbServerStatus::MDNS_DISABLED);
-+        } else if (mdns::should_use_openscreen()) {
-             status.set_mdns_backend(adb::proto::AdbServerStatus::BONJOUR);
-         } else {
-             status.set_mdns_backend(adb::proto::AdbServerStatus::OPENSCREEN);
-diff --git a/adb_mdns.h b/adb_mdns.h
---- a/adb_mdns.h
-+++ b/adb_mdns.h
-@@ -51,6 +50,23 @@
- 
- #if ADB_HOST
--#include "client/discovered_services.h"
-+// MeowArchMobile: openscreen is not part of the AOSP tree the standalone build
-+// pins (it lives in chromium.googlesource.com/openscreen, not AOSP). Upstream
-+// takes ServiceInfo from client/discovered_services.h, but that header pulls in
-+// the openscreen IPAddress types, so the record is declared here instead (with
-+// string addresses); its only consumers are the two mDNS backends, which are
-+// not built.
-+namespace mdns {
-+struct ServiceInfo {
-+    std::string instance_name;
-+    std::string service_name;
-+    std::string v4_address;
-+    std::string v6_address;
-+    uint16_t port = 0;
-+
-+    std::string v4_address_string() const { return v4_address; }
-+    std::string v6_address_string() const { return v6_address; }
-+};
-+}  // namespace mdns
- // ADB Secure DNS service interface. Used to query what ADB Secure DNS services have been
- // resolved, and to run some kind of callback for each one.
- using adb_secure_foreach_service_callback = std::function<void(const ServiceInfo& si)>;
-@@ -67,5 +84,12 @@
- std::string mdns_check();
- std::string mdns_list_discovered_services();
- 
-+// MeowArchMobile: the mDNS backends (openscreen + mDNSResponder) are not built
-+// here, so transport_mdns.cpp/mdnsresponder_client.cpp are out and this is
-+// provided by shim/mdns_stub.cpp instead. Declaring the transport entry point
-+// here keeps the rest of adb (main.cpp calls it when mDNS is enabled) linking
-+// unchanged; the stub is a no-op and mdns::is_enabled() reports false.
-+void init_mdns_transport_discovery();
-+
- // Return the location where adb host stores paired devices
- std::string get_user_known_hosts_path();
 diff --git a/client/adb_client.cpp b/client/adb_client.cpp
 index 6b20151..420c834 100644
 --- a/client/adb_client.cpp
@@ -535,18 +476,17 @@ index 5cd3ab6..1af196f 100644
          return 0;
      } else if (!strcmp(argv[0], "--version") || !strcmp(argv[0], "version")) {
 diff --git a/client/commandline.h b/client/commandline.h
-index 96eeb83..c0001cf 100644
 --- a/client/commandline.h
 +++ b/client/commandline.h
-@@ -18,6 +18,7 @@
- #define COMMANDLINE_H
+@@ -19,6 +19,7 @@
  
  #include <android-base/strings.h>
+ #include <google/protobuf/text_format.h>
 +#include <stdint.h>
  
+ #include <stdlib.h>
  #include <optional>
- 
-@@ -120,7 +121,13 @@
+@@ -190,7 +191,13 @@
  // Helper retrieval function.
  const std::optional<FeatureSet>& adb_get_feature_set_or_die();
  
@@ -561,6 +501,7 @@ index 96eeb83..c0001cf 100644
  
  // Connects to the device "shell" service with |command| and prints the
  // resulting output.
+
 diff --git a/client/file_sync_client.cpp b/client/file_sync_client.cpp
 index 11dde9c..6716f0d 100644
 --- a/client/file_sync_client.cpp
