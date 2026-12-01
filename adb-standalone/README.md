@@ -95,8 +95,9 @@ one.
 
     CMakeLists.txt            build; references the AOSP tree in place
     patches/
-      0001  host UX hooks: adb_mdns.h/adb.cpp declare the mDNS ServiceInfo
-            record locally and report "no mDNS backend" in server-status;
+      0001  fdevent.h: include <vector> explicitly
+      0002  host UX hooks: adb_mdns.h declares the mDNS ServiceInfo record
+            locally (server-status then reports MDNS_DISABLED);
             client/main.cpp calls adbglue::EarlyInit (and strips our flags from
             argv); client/commandline.cpp routes help to the categorised
             renderer and colours `adb devices`; client/file_sync_client.cpp
@@ -123,7 +124,7 @@ one.
         stdatomic.h            C11 atomic names in C++ (liblog's logger.h)
         android-base/thread_annotations.h
                                clang-only lock annotations, neutralized
-    cmake/protobuf-compat/     minimal config.h for AOSP protobuf 21.12
+    cmake/protobuf-compat/     minimal config.h for older AOSP protobuf trees
     cmake/mingw-i686.cmake     Windows cross toolchain (mingw-w64 i686, as soong)
     cmake/win32.cmake          Windows-specific source/flags selection
     win-prebuilt/usb/          Google's prebuilt AdbWinApi (what soong links
@@ -142,6 +143,7 @@ shared with the other two projects). Pinned revisions:
 |----------------------------------|--------------------------------------------|------------|
 | packages/modules/adb             | `9084198a2d4b0f6a0f174260fb42da33485b684d` | Apache-2.0 |
 | system/core (libbase neighbours, libcutils, libcrypto_utils, diagnose_usb) | `545d2487e38192a2ce25040897ced877cf6b4f53` | Apache-2.0 |
+| system/fs/fs_mgr (liblp, libstorage_literals) | `157112fcbaa00b6e84c63146cfde249c56cd652c` | Apache-2.0 |
 | system/libbase                   | `fef4173e19d97cd4b4fc09a06bccbf800d0d3937` | Apache-2.0 |
 | system/logging/liblog            | `d35ba620451b28512f46ebb5421f783fd77968d5` | Apache-2.0 |
 | system/libziparchive             | `bdd41f9c99400f241363b035eb64ad3d5f063c82` | Apache-2.0 |
@@ -292,8 +294,9 @@ the client falls back to something fully supported rather than failing:
   openscreen (fetched from `chromium.googlesource.com`, not an AOSP component)
   and `external/mdnsresponder` (a client stub that requires the `mdnsd` daemon
   running and reachable over a Unix socket). `shim/mdns/mdns_stub.cpp` reports
-  discovery as unavailable; `adb mdns check` says so, `adb server-status` omits
-  the backend instead of naming one that is not there. Connect with an explicit
+  discovery as unavailable; `adb mdns check` says so, and `adb server-status`
+  reports the mDNS backend as `MDNS_DISABLED` instead of naming one that is not
+  there. Connect with an explicit
   address: `adb connect IP:PORT` (the address is shown on the device's wireless
   debugging screen), or pair with the address plus code.
 * **Quick Deploy** (`adb install --fastdeploy`). It needs `libandroidfw` from

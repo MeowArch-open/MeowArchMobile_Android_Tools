@@ -48,13 +48,20 @@ dist — the package installs them side by side (see PKGBUILD for the
     CMakeLists.txt        builds fastboot from the AOSP tree in place
     cmake/fs_tools.cmake  Android-forked mke2fs / make_f2fs (mirrors their
                           Android.bp host modules; the forks carry checked-in
-                          Android config headers, no autotools needed)
+                          Android config headers, no autotools needed).
+                          android17-release additions: libext2fs getenv.c
+                          (ext2fs_safe_getenv, Source Date Epoch) and orphan.c
+                          (ext2fs_create_orphan_file); misc/create_inode.c now
+                          calls __populate_fs_from_tar, so its stub branch in
+                          create_inode_libarchive.c is compiled with upstream's
+                          CONFIG_DIABLE_LIBARCHIVE (keeps libarchive out)
     patches/              applied to the AOSP tree with `patch -N` (idempotent):
-      0001  fastboot_driver_interface.h: include <cstdint> explicitly
+      0001  fastboot_driver_interface.h: include <cstdint> and <cstring>
+            explicitly (memcpy)
       0002  super_flash_helper.cpp: include <climits> explicitly (UINT_MAX)
-            (both: the pinned 2025-03 snapshot relies on transitive includes
-            that modern stdlib headers no longer leak; soong would break the
-            same way today)
+            (both: the pinned snapshot relies on transitive includes that
+            modern stdlib headers no longer leak; soong would break the same
+            way today)
       0003  UX integration: one-line hooks into fastboot.cpp /
             fastboot_driver.{h,cpp} / util.cpp calling the glue library in
             src/ — progress callback in the driver's transfer loops,
@@ -136,7 +143,8 @@ platform-tools 37 series is built from):
 
 | component                                   | commit                                     | license    |
 |---------------------------------------------|--------------------------------------------|------------|
-| system/core (fastboot, libsparse, libcutils sockets, diagnose_usb, fs_mgr/liblp, libstorage_literals) | `545d2487e38192a2ce25040897ced877cf6b4f53` | Apache-2.0 (fastboot: BSD-3) |
+| system/core (fastboot, libsparse, libcutils sockets, diagnose_usb) | `545d2487e38192a2ce25040897ced877cf6b4f53` | Apache-2.0 (fastboot: BSD-3) |
+| system/fs/fs_mgr (liblp, libstorage_literals) | `157112fcbaa00b6e84c63146cfde249c56cd652c` | Apache-2.0 |
 | system/libbase                              | `fef4173e19d97cd4b4fc09a06bccbf800d0d3937` | Apache-2.0 |
 | system/logging (liblog)                     | `d35ba620451b28512f46ebb5421f783fd77968d5` | Apache-2.0 |
 | system/libziparchive                        | `bdd41f9c99400f241363b035eb64ad3d5f063c82` | Apache-2.0 |

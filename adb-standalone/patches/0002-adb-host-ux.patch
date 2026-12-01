@@ -2,41 +2,33 @@ diff --git a/adb.cpp b/adb.cpp
 index a240676..7442ea9 100644
 --- a/adb.cpp
 +++ b/adb.cpp
-@@ -1360,7 +1360,10 @@ HostRequestResult handle_host_request(std::string_view service, TransportType ty
+@@ -1360,7 +1360,12 @@
          }
          status.set_usb_backend_forced(getenv("ADB_LIBUSB") != nullptr);
  
 -        if (using_bonjour()) {
-+        if (!mdns_backend_available()) {
-+            // MeowArchMobile: no mDNS backend compiled in (see adb_mdns.h).
-+            status.set_mdns_backend(adb::proto::AdbServerStatus::UNKNOWN_MDNS);
-+        } else if (using_bonjour()) {
++        // MeowArchMobile: openscreen/mDNSResponder are not built, so
++        // mdns::is_enabled() is always false; report that, not a backend
++        // that is not there.
++        if (!mdns::is_enabled()) {
++            status.set_mdns_backend(adb::proto::AdbServerStatus::MDNS_DISABLED);
++        } else if (mdns::should_use_openscreen()) {
              status.set_mdns_backend(adb::proto::AdbServerStatus::BONJOUR);
          } else {
              status.set_mdns_backend(adb::proto::AdbServerStatus::OPENSCREEN);
 diff --git a/adb_mdns.h b/adb_mdns.h
-index e2da4b5..eb99156 100644
 --- a/adb_mdns.h
 +++ b/adb_mdns.h
-@@ -16,6 +16,7 @@
- 
- #pragma once
- 
-+#include <cstdint>
- #include <functional>
- #include <optional>
- #include <string>
-@@ -48,7 +49,24 @@ extern const char* _Nonnull kADBDNSServices[kNumADBDNSServices];
- extern const char* _Nonnull kADBDNSServiceTxtRecords[kNumADBDNSServices];
+@@ -51,6 +50,23 @@
  
  #if ADB_HOST
--#include "client/openscreen/mdns_service_info.h"
+-#include "client/discovered_services.h"
 +// MeowArchMobile: openscreen is not part of the AOSP tree the standalone build
-+// pins (it lives in chromium.googlesource.com/openscreen, not AOSP), so
-+// ServiceInfo is declared here instead of coming from
-+// client/openscreen/mdns_service_info.h. Field-for-field the same record, with
-+// string addresses instead of openscreen::IPAddress — its only consumers are
-+// the two mDNS backends, which a standalone host build leaves out.
++// pins (it lives in chromium.googlesource.com/openscreen, not AOSP). Upstream
++// takes ServiceInfo from client/discovered_services.h, but that header pulls in
++// the openscreen IPAddress types, so the record is declared here instead (with
++// string addresses); its only consumers are the two mDNS backends, which are
++// not built.
 +namespace mdns {
 +struct ServiceInfo {
 +    std::string instance_name;
@@ -51,27 +43,20 @@ index e2da4b5..eb99156 100644
 +}  // namespace mdns
  // ADB Secure DNS service interface. Used to query what ADB Secure DNS services have been
  // resolved, and to run some kind of callback for each one.
- using adb_secure_foreach_service_callback = std::function<void(const mdns::ServiceInfo& si)>;
-@@ -68,6 +86,19 @@ void mdns_cleanup();
+ using adb_secure_foreach_service_callback = std::function<void(const ServiceInfo& si)>;
+@@ -67,5 +84,12 @@
  std::string mdns_check();
  std::string mdns_list_discovered_services();
  
 +// MeowArchMobile: the mDNS backends (openscreen + mDNSResponder) are not built
-+// here, so transport_mdns.cpp/mdnsresponder_client.cpp are out and these are
++// here, so transport_mdns.cpp/mdnsresponder_client.cpp are out and this is
 +// provided by shim/mdns_stub.cpp instead. Declaring the transport entry point
 +// here keeps the rest of adb (main.cpp calls it when mDNS is enabled) linking
 +// unchanged; the stub is a no-op and mdns::is_enabled() reports false.
 +void init_mdns_transport_discovery();
 +
-+// MeowArchMobile: true when an mDNS discovery backend is compiled in. The
-+// standalone build has none (openscreen and mDNSResponder are out of tree), so
-+// `adb server-status` reports UNKNOWN_MDNS instead of naming a backend that is
-+// not there.
-+bool mdns_backend_available();
-+
- struct MdnsInfo {
-     std::string service_name;
-     std::string service_type;
+ // Return the location where adb host stores paired devices
+ std::string get_user_known_hosts_path();
 diff --git a/client/adb_client.cpp b/client/adb_client.cpp
 index 6b20151..420c834 100644
 --- a/client/adb_client.cpp
@@ -86,7 +71,7 @@ index 6b20151..420c834 100644
  #include "sysdeps.h"
  #include "adb_client.h"
  
-@@ -449,9 +452,24 @@ const std::optional<FeatureSet>& adb_get_feature_set(std::string* error) {
+@@ -449,9 +452,24 @@
  
  [[noreturn]] static void error_exit_va(int error, const char* fmt, va_list va) {
      fflush(stdout);
@@ -114,7 +99,7 @@ index 6b20151..420c834 100644
  
      if (error != 0) {
          fprintf(stderr, ": %s", strerror(error));
-@@ -460,6 +478,16 @@ const std::optional<FeatureSet>& adb_get_feature_set(std::string* error) {
+@@ -460,6 +478,16 @@
      putc('\n', stderr);
      fflush(stderr);
  
@@ -135,7 +120,7 @@ diff --git a/client/adb_install.cpp b/client/adb_install.cpp
 index 566bdb5..0f2792a 100644
 --- a/client/adb_install.cpp
 +++ b/client/adb_install.cpp
-@@ -233,7 +233,11 @@ static int install_app_streamed(int argc, const char** argv, bool use_fastdeploy
+@@ -233,7 +233,11 @@
          error_exit("connect error for write: %s", error.c_str());
      }
  
@@ -148,7 +133,7 @@ index 566bdb5..0f2792a 100644
          perror_exit("failed to install: copy_to_file: %s", file);
      }
  
-@@ -634,7 +638,8 @@ static int install_multiple_app_streamed(int argc, const char** argv) {
+@@ -634,7 +638,8 @@
              goto finalize_session;
          }
  
@@ -158,7 +143,7 @@ index 566bdb5..0f2792a 100644
              fprintf(stderr, "adb: failed to write \"%s\": %s\n", file, strerror(errno));
              success = false;
              goto finalize_session;
-@@ -888,7 +893,8 @@ int install_multi_package(int argc, const char** argv) {
+@@ -888,7 +893,8 @@
                  goto finalize_multi_package_session;
              }
  
@@ -180,7 +165,7 @@ index 23ecb55..8fb1565 100644
  
  static constexpr char BUGZ_BEGIN_PREFIX[] = "BEGIN:";
  static constexpr char BUGZ_PROGRESS_PREFIX[] = "PROGRESS:";
-@@ -91,6 +92,7 @@ class BugreportStandardStreamsCallback : public StandardStreamsCallbackInterface
+@@ -91,6 +92,7 @@
          // Pull the generated bug report.
          if (status_ == 0) {
              if (src_file_.empty()) {
@@ -188,7 +173,7 @@ index 23ecb55..8fb1565 100644
                  fprintf(stderr, "bugreportz did not return a '%s' or '%s' line\n", BUGZ_OK_PREFIX,
                          BUGZ_FAIL_PREFIX);
                  return -1;
-@@ -104,6 +106,10 @@ class BugreportStandardStreamsCallback : public StandardStreamsCallbackInterface
+@@ -104,6 +106,10 @@
              }
              std::vector<const char*> srcs{src_file_.c_str()};
              SetLineMessage("pulling");
@@ -199,7 +184,7 @@ index 23ecb55..8fb1565 100644
              status_ =
                  br_->DoSyncPull(srcs, destination.c_str(), false, line_message_.c_str()) ? 0 : 1;
              if (status_ == 0) {
-@@ -116,6 +122,9 @@ class BugreportStandardStreamsCallback : public StandardStreamsCallbackInterface
+@@ -116,6 +122,9 @@
                          destination.c_str(), src_file_.c_str());
              }
          }
@@ -209,7 +194,7 @@ index 23ecb55..8fb1565 100644
          return status_;
      }
  
-@@ -284,6 +293,16 @@ int Bugreport::DoIt(int argc, const char** argv) {
+@@ -284,6 +293,16 @@
  }
  
  void Bugreport::UpdateProgress(const std::string& message, int progress_percentage) {
@@ -239,7 +224,7 @@ index 5cd3ab6..1af196f 100644
  #include "fastdeploy.h"
  #include "incremental_server.h"
  #include "services.h"
-@@ -85,6 +87,19 @@ static std::string product_file(const std::string& file) {
+@@ -85,6 +87,19 @@
  static constexpr int kDefaultServerPort = 5037;
  
  static void help() {
@@ -259,7 +244,7 @@ index 5cd3ab6..1af196f 100644
      fprintf(stdout, "%s\n", adb_version().c_str());
      // clang-format off
      fprintf(stdout,
-@@ -389,7 +404,20 @@ static void stdinout_raw_epilogue(int inFd, int outFd, int old_stdin_mode, int o
+@@ -389,7 +404,20 @@
  #endif
  }
  
@@ -281,7 +266,7 @@ index 5cd3ab6..1af196f 100644
      bool result = true;
      std::vector<char> buf(64 * 1024);
      int len;
-@@ -400,6 +428,7 @@ bool copy_to_file(int inFd, int outFd) {
+@@ -400,6 +428,7 @@
      D("copy_to_file(%d -> %d)", inFd, outFd);
  
      stdinout_raw_prologue(inFd, outFd, old_stdin_mode, old_stdout_mode);
@@ -289,7 +274,7 @@ index 5cd3ab6..1af196f 100644
  
      while (true) {
          if (inFd == STDIN_FILENO) {
-@@ -423,8 +452,10 @@ bool copy_to_file(int inFd, int outFd) {
+@@ -423,8 +452,10 @@
              adb_write(outFd, buf.data(), len);
          }
          total += len;
@@ -300,7 +285,7 @@ index 5cd3ab6..1af196f 100644
      stdinout_raw_epilogue(inFd, outFd, old_stdin_mode, old_stdout_mode);
  
      D("copy_to_file() finished with %s after %lu bytes", result ? "success" : "failure", total);
-@@ -840,22 +871,32 @@ static int adb_sideload_legacy(const char* filename, int in_fd, int size) {
+@@ -840,22 +871,32 @@
  
      char buf[CHUNK_SIZE];
      int total = size;
@@ -335,7 +320,7 @@ index 5cd3ab6..1af196f 100644
      printf("\n");
  
      if (!adb_status(out_fd, &error)) {
-@@ -925,10 +966,18 @@ static int adb_sideload_install(const char* filename, bool rescue_mode) {
+@@ -925,10 +966,18 @@
  
      char buf[SIDELOAD_HOST_BLOCK_SIZE];
  
@@ -354,7 +339,7 @@ index 5cd3ab6..1af196f 100644
              fprintf(stderr, "adb: failed to read command: %s\n", strerror(errno));
              return -1;
          }
-@@ -936,6 +985,7 @@ static int adb_sideload_install(const char* filename, bool rescue_mode) {
+@@ -936,6 +985,7 @@
  
          if (strcmp(kMinadbdServicesExitSuccess, buf) == 0 ||
              strcmp(kMinadbdServicesExitFailure, buf) == 0) {
@@ -362,7 +347,7 @@ index 5cd3ab6..1af196f 100644
              printf("\rTotal xfer: %.2fx%*s\n",
                     static_cast<double>(xfer) / (sb.st_size ? sb.st_size : 1),
                     static_cast<int>(strlen(filename) + 10), "");
-@@ -948,6 +998,7 @@ static int adb_sideload_install(const char* filename, bool rescue_mode) {
+@@ -948,6 +998,7 @@
          int64_t block = strtoll(buf, nullptr, 10);
          int64_t offset = block * SIDELOAD_HOST_BLOCK_SIZE;
          if (offset >= static_cast<int64_t>(sb.st_size)) {
@@ -370,7 +355,7 @@ index 5cd3ab6..1af196f 100644
              fprintf(stderr,
                      "adb: failed to read block %" PRId64 " at offset %" PRId64 ", past end %" PRId64
                      "\n",
-@@ -961,15 +1012,18 @@ static int adb_sideload_install(const char* filename, bool rescue_mode) {
+@@ -961,15 +1012,18 @@
          }
  
          if (adb_lseek(package_fd, offset, SEEK_SET) != offset) {
@@ -389,7 +374,7 @@ index 5cd3ab6..1af196f 100644
              adb_status(device_fd, &error);
              fprintf(stderr, "adb: failed to write data '%s' *\n", error.c_str());
              return -1;
-@@ -982,10 +1036,15 @@ static int adb_sideload_install(const char* filename, bool rescue_mode) {
+@@ -982,10 +1036,15 @@
          // extra access to things like the zip central directory).
          // This estimate of the completion becomes 100% when we've
          // transferred ~2.13 (=100/47) times the package size.
@@ -407,7 +392,7 @@ index 5cd3ab6..1af196f 100644
              last_percent = percent;
          }
      }
-@@ -1235,7 +1294,7 @@ static int backup(int argc, const char** argv) {
+@@ -1235,7 +1294,7 @@
      fprintf(stdout, "Now unlock your device and confirm the backup operation...\n");
      fflush(stdout);
  
@@ -416,7 +401,7 @@ index 5cd3ab6..1af196f 100644
      return EXIT_SUCCESS;
  }
  
-@@ -1272,7 +1331,7 @@ static int restore(int argc, const char** argv) {
+@@ -1272,7 +1331,7 @@
      fprintf(stdout, "Now unlock your device and confirm the restore operation.\n");
      fflush(stdout);
  
@@ -425,7 +410,7 @@ index 5cd3ab6..1af196f 100644
  
      // Provide an in-band EOD marker in case the archive file is malformed
      write_zeros(512 * 2, fd);
-@@ -1496,6 +1555,67 @@ static int process_remount_or_verity_service(const int argc, const char** argv)
+@@ -1496,6 +1555,67 @@
      }
  }
  
@@ -493,7 +478,7 @@ index 5cd3ab6..1af196f 100644
  static int adb_query_command(const std::string& command) {
      std::string result;
      std::string error;
-@@ -1770,8 +1890,11 @@ int adb_commandline(int argc, const char** argv) {
+@@ -1770,8 +1890,11 @@
          if (!adb_check_server_version(&error)) {
              error_exit("failed to check server version: %s", error.c_str());
          }
@@ -507,7 +492,7 @@ index 5cd3ab6..1af196f 100644
      } else if (!strcmp(argv[0], "transport-id")) {
          TransportId transport_id;
          std::string error;
-@@ -1820,6 +1943,10 @@ int adb_commandline(int argc, const char** argv) {
+@@ -1820,6 +1943,10 @@
  
          if (argc < 2) error_exit("usage: adb %s command", argv[0]);
  
@@ -518,7 +503,7 @@ index 5cd3ab6..1af196f 100644
          std::string cmd = "exec:";
          cmd += argv[1];
          argc -= 2;
-@@ -1838,7 +1965,9 @@ int adb_commandline(int argc, const char** argv) {
+@@ -1838,7 +1965,9 @@
          if (exec_in) {
              copy_to_file(STDIN_FILENO, fd.get());
          } else {
@@ -529,7 +514,7 @@ index 5cd3ab6..1af196f 100644
          }
          return 0;
      } else if (!strcmp(argv[0], "kill-server")) {
-@@ -2165,6 +2294,19 @@ int adb_commandline(int argc, const char** argv) {
+@@ -2165,6 +2294,19 @@
  
      /* "adb /?" is a common idiom under Windows */
      else if (!strcmp(argv[0], "--help") || !strcmp(argv[0], "help") || !strcmp(argv[0], "/?")) {
@@ -561,7 +546,7 @@ index 96eeb83..c0001cf 100644
  
  #include <optional>
  
-@@ -120,7 +121,13 @@ int adb_commandline(int argc, const char** argv);
+@@ -120,7 +121,13 @@
  // Helper retrieval function.
  const std::optional<FeatureSet>& adb_get_feature_set_or_die();
  
@@ -588,7 +573,7 @@ index 11dde9c..6716f0d 100644
  #include "compression_utils.h"
  #include "file_sync_protocol.h"
  #include "line_printer.h"
-@@ -74,6 +75,15 @@ static void ensure_trailing_separators(std::string& local_path, std::string& rem
+@@ -74,6 +75,15 @@
      }
  }
  
@@ -604,7 +589,7 @@ index 11dde9c..6716f0d 100644
  static bool should_pull_file(mode_t mode) {
      return S_ISREG(mode) || S_ISBLK(mode) || S_ISCHR(mode);
  }
-@@ -120,6 +130,10 @@ struct TransferLedger {
+@@ -120,6 +130,10 @@
    private:
      std::string last_progress_str;
      std::chrono::steady_clock::time_point last_progress_time;
@@ -615,7 +600,7 @@ index 11dde9c..6716f0d 100644
  
    public:
      TransferLedger() {
-@@ -143,6 +157,10 @@ struct TransferLedger {
+@@ -143,6 +157,10 @@
          bytes_expected = 0;
          last_progress_str.clear();
          last_progress_time = {};
@@ -626,7 +611,7 @@ index 11dde9c..6716f0d 100644
      }
  
      std::string TransferRate() {
-@@ -164,6 +182,45 @@ struct TransferLedger {
+@@ -164,6 +182,45 @@
                          uint64_t file_total_bytes) {
          static constexpr auto kProgressReportInterval = 100ms;
  
@@ -672,7 +657,7 @@ index 11dde9c..6716f0d 100644
          auto now = std::chrono::steady_clock::now();
          if (now < last_progress_time + kProgressReportInterval) {
              return;
-@@ -199,7 +256,12 @@ struct TransferLedger {
+@@ -199,7 +256,12 @@
              }
          }
          if (output != last_progress_str) {
@@ -686,7 +671,7 @@ index 11dde9c..6716f0d 100644
              last_progress_str = std::move(output);
              last_progress_time = now;
          }
-@@ -218,6 +280,9 @@ struct TransferLedger {
+@@ -218,6 +280,9 @@
             << direction_str << ", " << files_skipped << " skipped.";
          ss << TransferRate();
  
@@ -696,7 +681,7 @@ index 11dde9c..6716f0d 100644
          lp.Print(ss.str(), LinePrinter::LineType::INFO);
          lp.KeepInfoLine();
      }
-@@ -353,6 +418,39 @@ class SyncConnection {
+@@ -353,6 +418,39 @@
          return WriteFdExactly(fd, buf.data(), buf.size());
      }
  
@@ -736,7 +721,7 @@ index 11dde9c..6716f0d 100644
      bool SendSend2(std::string_view path, mode_t mode, CompressionType compression, bool dry_run) {
          if (path.length() > 1024) {
              Error("SendRequest failed: path too long: %zu", path.length());
-@@ -405,6 +503,54 @@ class SyncConnection {
+@@ -405,6 +503,54 @@
          return WriteFdExactly(fd, buf.data(), buf.size());
      }
  
@@ -791,7 +776,7 @@ index 11dde9c..6716f0d 100644
      bool SendRecv2(const std::string& path, CompressionType compression) {
          if (path.length() > 1024) {
              Error("SendRequest failed: path too long: %zu", path.length());
-@@ -527,6 +673,9 @@ class SyncConnection {
+@@ -527,6 +673,9 @@
          return SendRequest(have_ls_v2_ ? ID_LIST_V2 : ID_LIST_V1, path);
      }
  
@@ -801,7 +786,7 @@ index 11dde9c..6716f0d 100644
    private:
      template <bool v2>
      static bool FinishLsImpl(borrowed_fd fd, const std::function<sync_ls_cb>& callback) {
-@@ -1002,6 +1151,7 @@ class SyncConnection {
+@@ -1002,6 +1151,7 @@
  
  static bool sync_ls(SyncConnection& sc, const std::string& path,
                      const std::function<sync_ls_cb>& func) {
@@ -809,7 +794,7 @@ index 11dde9c..6716f0d 100644
      return sc.SendLs(path) && sc.FinishLs(func);
  }
  
-@@ -1014,6 +1164,7 @@ static bool sync_lstat(SyncConnection& sc, const std::string& path, struct stat*
+@@ -1014,6 +1164,7 @@
  }
  
  static bool sync_stat_fallback(SyncConnection& sc, const std::string& path, struct stat* st) {
@@ -817,7 +802,7 @@ index 11dde9c..6716f0d 100644
      if (sync_stat(sc, path, st)) {
          return true;
      }
-@@ -1154,12 +1305,11 @@ static bool sync_recv_v1(SyncConnection& sc, const char* rpath, const char* lpat
+@@ -1154,12 +1305,11 @@
      return true;
  }
  
@@ -834,7 +819,7 @@ index 11dde9c..6716f0d 100644
      adb_unlink(lpath);
      unique_fd lfd(adb_creat(lpath, 0644));
      if (lfd < 0) {
-@@ -1263,6 +1413,13 @@ static bool sync_recv_v2(SyncConnection& sc, const char* rpath, const char* lpat
+@@ -1263,6 +1413,13 @@
      }
  }
  
@@ -848,7 +833,7 @@ index 11dde9c..6716f0d 100644
  static bool sync_recv(SyncConnection& sc, const char* rpath, const char* lpath, const char* name,
                        uint64_t expected_size, CompressionType compression) {
      if (sc.HaveSendRecv2()) {
-@@ -1272,6 +1429,79 @@ static bool sync_recv(SyncConnection& sc, const char* rpath, const char* lpath,
+@@ -1272,6 +1429,79 @@
      }
  }
  
@@ -928,7 +913,7 @@ index 11dde9c..6716f0d 100644
  bool do_sync_ls(const char* path) {
      SyncConnection sc;
      if (!sc.IsValid()) return false;
-@@ -1544,63 +1774,205 @@ bool do_sync_push(const std::vector<const char*>& srcs, const char* dst, bool sy
+@@ -1544,63 +1774,205 @@
      return success;
  }
  
@@ -1183,7 +1168,7 @@ index 11dde9c..6716f0d 100644
          }
      }
  
-@@ -1629,38 +2001,102 @@ static bool copy_remote_dir_local(SyncConnection& sc, std::string rpath, std::st
+@@ -1629,38 +2001,102 @@
      ensure_trailing_separators(lpath, rpath);
  
      // Recursively build the list of files to copy.
@@ -1313,7 +1298,7 @@ index 50a60a7..1cb0b97 100644
  #include "client/usb_libusb_hotplug.h"
  #include "commandline.h"
  #include "sysdeps/chrono.h"
-@@ -248,5 +249,11 @@ int main(int argc, char* argv[], char* envp[]) {
+@@ -248,5 +249,11 @@
      __adb_argv = const_cast<const char**>(argv);
      __adb_envp = const_cast<const char**>(envp);
      adb_trace_init(argv);

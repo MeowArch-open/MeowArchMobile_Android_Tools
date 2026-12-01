@@ -13,7 +13,7 @@
 #     separate prebuilt libraries from the chromium.googlesource.com/openscreen
 #     checkout and external/mdnsresponder; neither is part of the AOSP tree
 #     this project pins, and openscreen is not fetchable as an AOSP component.
-#     Instead `patches/0001-adb-host-ux.patch` compiles zero of the mDNS
+#     Instead `patches/0002-adb-host-ux.patch` compiles zero of the mDNS
 #     sources, and the client falls back to `adb connect ip:port` /
 #     `tcp:<ip>` discovery, which is what the transport layer already does
 #     when mDNS is unavailable (ADB_MDNS=0 behaves identically upstream).
@@ -31,9 +31,9 @@
 #     standard-layout, and libstdc++'s std::unique_ptr is not.
 #   * boringssl is built from the AOSP checkout with ASM off (its vendored
 #     CMakeLists mixes every arch's assembly, which breaks cross builds).
-#   * protobuf-lite comes from AOSP's external/protobuf (21.12), not the
-#     distro's: distro libprotobuf is a libstdc++ build and its symbols do not
-#     match this libc++ binary.
+#   * protobuf-lite comes from AOSP's external/protobuf (33.5.0 on the
+#     android17-release pin), not the distro's: distro libprotobuf is a
+#     libstdc++ build and its symbols do not match this libc++ binary.
 #   * libusb: system libusb-1.0 is used (>= 1.0.29 for the superspeed-plus
 #     descriptor API adb asks for). AOSP's fork is not needed — the extra
 #     symbols it adds are only reached on Android.
@@ -41,7 +41,11 @@
 cmake_minimum_required(VERSION 3.20)
 project(adb-standalone LANGUAGES C CXX)
 
-set(CMAKE_CXX_STANDARD 20)
+# C++23 because libbase's file.cpp uses std::string::resize_and_overwrite(),
+# a C++23 member: libc++ hides it below _LIBCPP_STD_VER >= 23. Upstream soong
+# has always built adb against a libc++ configured for C++23; this build links
+# the distro's libc++, so the language level has to say so explicitly.
+set(CMAKE_CXX_STANDARD 23)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(CMAKE_C_STANDARD 11)
 set(CMAKE_POSITION_INDEPENDENT_CODE ON)
@@ -131,11 +135,14 @@ endif()
 
 # --------------------------------------------------------------- patches
 # Idempotent: rc=1 means "already applied" (patch -N skips it), which is fine.
-#  0001  adb_mdns.h: declare mdns::ServiceInfo locally instead of pulling in
-#        client/openscreen/mdns_service_info.h (openscreen is not an AOSP
-#        component, so it is absent from the pinned tree), and declare the
-#        transport entry point the stub provides. Field-for-field identical, so
-#        nothing else has to change.
+#  0001  fdevent.h: include <vector> explicitly (upstream relies on a
+#        transitive include that differs between standard library versions).
+#  0002  MeowArchMobile UX integration + adb_mdns.h: declare mdns::ServiceInfo
+#        locally instead of including client/discovered_services.h, whose
+#        openscreen IPAddress types are not an AOSP component (since the 26Q2
+#        tree), and declare the transport entry point the stub provides.
+#        `adb server-status` then reports MDNS_DISABLED, which is what
+#        mdns::is_enabled() has always returned here, so adb.cpp needs no hunk.
 #  0004..0006 are Windows-only, and all three are upstream defects the cross
 #        build exposed rather than local workarounds: the wstat struct mismatch,
 #        the non-terminating root-dir walk, and the power-notification window
@@ -489,7 +496,8 @@ adb_apply_gnu_compat(log_static)
 
 # -------------------------------------------------------------- libbase
 add_library(base_static STATIC
-    ${LIBBASE}/abi_compatibility.cpp
+    # abi_compatibility.cpp left libbase when the tree moved to android17-release
+    # (26Q2); nothing here ever called its one weak symbol.
     ${LIBBASE}/chrono_utils.cpp
     # cmsg.cpp is SCM_RIGHTS over a Unix socketpair: no Windows equivalent,
     # and soong excludes it from the windows variant.
@@ -535,6 +543,7 @@ add_library(cutils_sockets STATIC
     # reaches a local server; on Windows that is a TCP loopback instead), so
     # they are simply not compiled there.
     ${SYSCORE}/libcutils/sockets.cpp
+    $<$<NOT:$<BOOL:${WIN32_BUILD}>>:${SYSCORE}/libcutils/sockets_utils.cpp>
     $<$<NOT:$<BOOL:${WIN32_BUILD}>>:${SYSCORE}/libcutils/socket_inaddr_any_server_unix.cpp>
     $<$<NOT:$<BOOL:${WIN32_BUILD}>>:${SYSCORE}/libcutils/socket_local_client_unix.cpp>
     $<$<NOT:$<BOOL:${WIN32_BUILD}>>:${SYSCORE}/libcutils/socket_local_server_unix.cpp>
@@ -692,6 +701,14 @@ add_library(adb_core STATIC
     ${ADB}/client/auth.cpp
     ${ADB}/client/adb_wifi.cpp
     ${ADB}/client/detach.cpp
+    # usb_linux.cpp got its netlink uevent parser split out in 26Q2, and
+    # mdns_tracker is the `mdns track-services` socket handler (poll-based,
+    # reads the discovered-service table and never touches openscreen).
+    $<$<NOT:$<BOOL:${WIN32_BUILD}>>:${ADB}/client/usb_linux_netlink.cpp>
+    $<$<NOT:$<BOOL:${WIN32_BUILD}>>:${ADB}/client/mdns_tracker.cpp>
+    # the discovered-service table itself (operator<< for ServiceInfo, which the
+    # service tracker streams); it has no backend dependency.
+    $<$<NOT:$<BOOL:${WIN32_BUILD}>>:${ADB}/client/discovered_services.cpp>
     ${ADB}/client/usb_libusb.cpp
     ${ADB}/client/usb_libusb_device.cpp
     ${ADB}/client/usb_libusb_hotplug.cpp

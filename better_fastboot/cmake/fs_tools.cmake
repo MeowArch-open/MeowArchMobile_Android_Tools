@@ -176,6 +176,10 @@ add_library(ext2fs STATIC
     ${E2_LIB}/ext2fs/gen_bitmap64.c
     ${E2_LIB}/ext2fs/get_num_dirs.c
     ${E2_LIB}/ext2fs/get_pathname.c
+    # getenv.c: ext2fs_safe_getenv(), called by initialize.c / ismounted.c /
+    # gen_bitmap64.c. It joined libext2fs with android17-release (Source
+    # Date Epoch support); the 2025-03 tree had no such helper.
+    ${E2_LIB}/ext2fs/getenv.c
     ${E2_LIB}/ext2fs/getsize.c
     ${E2_LIB}/ext2fs/getsectsize.c
     ${E2_LIB}/ext2fs/hashmap.c
@@ -200,6 +204,9 @@ add_library(ext2fs STATIC
     ${E2_LIB}/ext2fs/newdir.c
     ${E2_LIB}/ext2fs/nls_utf8.c
     ${E2_LIB}/ext2fs/openfs.c
+    # orphan.c: ext2fs_create_orphan_file(), which mke2fs calls since
+    # android17-release (orphan_file filesystem feature).
+    ${E2_LIB}/ext2fs/orphan.c
     ${E2_LIB}/ext2fs/progress.c
     ${E2_LIB}/ext2fs/punch.c
     ${E2_LIB}/ext2fs/qcow2.c
@@ -232,6 +239,11 @@ add_executable(mke2fs
     ${E2FSPROGS}/misc/mk_hugefiles.c
     ${E2FSPROGS}/misc/default_profile.c
     ${E2FSPROGS}/misc/create_inode.c
+    # create_inode_libarchive.c: since android17-release create_inode.c calls
+    # __populate_fs_from_tar() even for plain directory trees. We define
+    # CONFIG_DIABLE_LIBARCHIVE (upstream's own switch, typo included) below,
+    # so only that file's stub branch compiles — no libarchive dependency.
+    ${E2FSPROGS}/misc/create_inode_libarchive.c
 )
 target_include_directories(mke2fs PRIVATE ${E2_INCS})
 target_link_libraries(mke2fs PRIVATE
@@ -239,7 +251,7 @@ target_link_libraries(mke2fs PRIVATE
     sparse_static base_static PkgConfig::ZLIB
 )
 target_compile_options(mke2fs PRIVATE ${E2FS_C_FLAGS})
-target_compile_definitions(mke2fs PRIVATE _FILE_OFFSET_BITS=64)
+target_compile_definitions(mke2fs PRIVATE _FILE_OFFSET_BITS=64 CONFIG_DIABLE_LIBARCHIVE=1)
 # C binary linking C++ static libs (libsparse/libbase) — link with the C++
 # driver so libstdc++ (or libc++) gets pulled in.
 set_target_properties(mke2fs PROPERTIES LINKER_LANGUAGE CXX)

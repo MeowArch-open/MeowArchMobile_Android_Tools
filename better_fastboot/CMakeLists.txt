@@ -42,7 +42,9 @@ if(CMAKE_CXX_COMPILER_ID STREQUAL "GNU")
     add_compile_options(-include "${CMAKE_CURRENT_SOURCE_DIR}/shim/gnu_compat/compat.h")
 endif()
 
-set(CMAKE_CXX_STANDARD 20)
+# C++23 because libbase's file.cpp uses std::string::resize_and_overwrite(),
+# a C++23 member that libc++ hides below _LIBCPP_STD_VER >= 23.
+set(CMAKE_CXX_STANDARD 23)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(CMAKE_C_STANDARD 11)
 set(CMAKE_POSITION_INDEPENDENT_CODE ON)
@@ -68,8 +70,9 @@ set(LIBBASE  "${AOSP_ROOT}/system/libbase")
 set(LIBLOG   "${AOSP_ROOT}/system/logging/liblog")
 set(LIBSPARSE "${AOSP_ROOT}/system/core/libsparse")
 set(LIBZIP   "${AOSP_ROOT}/system/libziparchive")
-set(LIBLP    "${AOSP_ROOT}/system/core/fs_mgr/liblp")
-set(LITERAL  "${AOSP_ROOT}/system/core/fs_mgr/libstorage_literals")
+# fs_mgr moved from system/core to platform/system/fs in android17-release.
+set(LIBLP    "${AOSP_ROOT}/system/fs/fs_mgr/liblp")
+set(LITERAL  "${AOSP_ROOT}/system/fs/fs_mgr/libstorage_literals")
 set(EXT4UTIL "${AOSP_ROOT}/system/extras/ext4_utils")
 set(AVB      "${AOSP_ROOT}/external/avb")
 set(MKBOOTIMG "${AOSP_ROOT}/system/tools/mkbootimg")
@@ -101,9 +104,10 @@ endif()
 # (daemon/main.cpp once carried 22 copies of the ADBD_NO_AUTH block that
 # way). With fuzz off, a bad hunk fails loudly instead. scripts/
 # check-patches.py verifies every patch applies exactly and is idempotent.
-#   0001  fastboot_driver_interface.h: include <cstdint> explicitly — the
-#         pinned 2025-03 snapshot omits it and newer libstdc++/libc++ headers
-#         no longer leak uint32_t into it (soong build broke the same way).
+#   0001  fastboot_driver_interface.h: include <cstdint> and <cstring>
+#         explicitly — the pinned tree omits both and newer libstdc++/libc++
+#         headers no longer leak uint32_t/memcpy into it (FetchAtOffset's
+#         memcpy only compiled through a transitive <cstring>).
 #   0002  super_flash_helper.cpp: include <climits> explicitly (UINT_MAX).
 #   0003  MeowArchMobile UX integration: color (fbglue/fb_color), live
 #         progress + speed bar (fb_progress via a driver progress callback),
@@ -247,7 +251,8 @@ target_compile_options(fmt_static PRIVATE -fno-exceptions -UNDEBUG)
 # Soong's windows block swaps errors_unix.cpp for errors_windows.cpp + utf8.cpp
 # and excludes cmsg.cpp (needs <sys/socket.h>).
 add_library(base_static STATIC
-    ${LIBBASE}/abi_compatibility.cpp
+    # abi_compatibility.cpp left libbase when the tree moved to android17-release
+    # (26Q2); nothing here ever called its one weak symbol.
     ${LIBBASE}/chrono_utils.cpp
     $<$<NOT:$<BOOL:${WIN32_BUILD}>>:${LIBBASE}/cmsg.cpp>
     ${LIBBASE}/file.cpp
@@ -282,6 +287,9 @@ add_library(cutils_sockets STATIC
     $<$<NOT:$<BOOL:${WIN32_BUILD}>>:${SYSCORE}/libcutils/socket_local_client_unix.cpp>
     $<$<NOT:$<BOOL:${WIN32_BUILD}>>:${SYSCORE}/libcutils/socket_local_server_unix.cpp>
     $<$<NOT:$<BOOL:${WIN32_BUILD}>>:${SYSCORE}/libcutils/socket_network_client_unix.cpp>
+    # sockets_utils.cpp: toggle_O_NONBLOCK(), used by
+    # socket_network_client_unix.cpp since android17-release.
+    $<$<NOT:$<BOOL:${WIN32_BUILD}>>:${SYSCORE}/libcutils/sockets_utils.cpp>
     $<$<NOT:$<BOOL:${WIN32_BUILD}>>:${SYSCORE}/libcutils/sockets_unix.cpp>
     $<$<BOOL:${WIN32_BUILD}>:${SYSCORE}/libcutils/sockets_windows.cpp>
     $<$<BOOL:${WIN32_BUILD}>:${SYSCORE}/libcutils/socket_inaddr_any_server_windows.cpp>
@@ -511,6 +519,9 @@ add_library(fastboot_static STATIC
     ${FASTBOOT}/util.cpp
     ${FASTBOOT}/vendor_boot_img_utils.cpp
     ${FASTBOOT}/task.cpp
+    # h2h_workaround.cpp: is_h2h_device(), which fastboot.cpp's
+    # list_devices_callback() calls since android17-release.
+    ${FASTBOOT}/h2h_workaround.cpp
     $<IF:$<BOOL:${WIN32_BUILD}>,${FASTBOOT}/usb_windows.cpp,${FASTBOOT}/usb_linux.cpp>
     # soong: windows -> usb_windows.cpp (AdbWinApi), linux -> usb_linux.cpp
     # (usbdevicefs). Both are the genuine upstream backends.

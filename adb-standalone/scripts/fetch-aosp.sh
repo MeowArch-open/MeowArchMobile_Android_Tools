@@ -59,6 +59,7 @@ fetch() {  # fetch <path-in-tree> <url> <pinned-sha>
 
 fetch packages/modules/adb https://android.googlesource.com/platform/packages/modules/adb 9084198a2d4b0f6a0f174260fb42da33485b684d
 fetch system/core         https://android.googlesource.com/platform/system/core         545d2487e38192a2ce25040897ced877cf6b4f53
+fetch system/fs/fs_mgr     https://android.googlesource.com/platform/system/fs/fs_mgr    157112fcbaa00b6e84c63146cfde249c56cd652c
 fetch system/libbase      https://android.googlesource.com/platform/system/libbase      fef4173e19d97cd4b4fc09a06bccbf800d0d3937
 fetch system/logging      https://android.googlesource.com/platform/system/logging       d35ba620451b28512f46ebb5421f783fd77968d5
 fetch system/libziparchive https://android.googlesource.com/platform/system/libziparchive bdd41f9c99400f241363b035eb64ad3d5f063c82

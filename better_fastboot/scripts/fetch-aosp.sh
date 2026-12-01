@@ -4,13 +4,15 @@
 # Creates ../aosp-adbd (relative to this script's better_fastboot/) with just
 # the components CMakeLists.txt references — NOT a full repo/AOSP sync. Each
 # component is a shallow-pinned checkout at the revision this build was
-# verified against (2025-03 AOSP main snapshot; AOSP main froze 2025-03-27,
-# so "main" tips ARE the snapshot). Shares the tree with adbd-standalone:
+# verified against (android17-release, the 26Q2 branch cut 2026-03-25 that the
+# platform-tools 37 series is built from). Shares the tree with adbd-standalone:
 # components already present are left untouched.
 #
 # Repos fetched (see README "Upstream" for the full table):
 #   system/core               fastboot itself, libsparse, libcutils sockets,
-#                             diagnose_usb, liblp + libstorage_literals (fs_mgr)
+#                             diagnose_usb
+#   system/fs/fs_mgr          liblp + libstorage_literals (moved out of
+#                             system/core in android17-release)
 #   system/libbase            libbase (host property store, files, logging)
 #   system/logging            liblog subset
 #   system/libziparchive      zip reader used by `fastboot update/flashall`
@@ -62,6 +64,7 @@ fetch() {  # fetch <path-in-tree> <url> <pinned-sha>
 }
 
 fetch system/core           https://android.googlesource.com/platform/system/core           545d2487e38192a2ce25040897ced877cf6b4f53
+fetch system/fs/fs_mgr     https://android.googlesource.com/platform/system/fs/fs_mgr    157112fcbaa00b6e84c63146cfde249c56cd652c
 fetch system/libbase        https://android.googlesource.com/platform/system/libbase        fef4173e19d97cd4b4fc09a06bccbf800d0d3937
 fetch system/logging        https://android.googlesource.com/platform/system/logging        d35ba620451b28512f46ebb5421f783fd77968d5
 fetch system/libziparchive  https://android.googlesource.com/platform/system/libziparchive  bdd41f9c99400f241363b035eb64ad3d5f063c82
