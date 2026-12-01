@@ -136,10 +136,10 @@ endforeach()
 # time). Implementations in shim/.
 #
 # PLATFORM_TOOLS_VERSION: the soong genrule reads the release-config value,
-# unreachable from here. Default "36.0.0" is the platform-tools series the
-# pinned 2025-03 AOSP main snapshot corresponds to; override with
+# unreachable from here. Default "37.0.3" is the platform-tools release the
+# pinned android17-release (26Q2) AOSP snapshot corresponds to; override with
 # -DPLATFORM_TOOLS_VERSION=... to match a different dist.
-set(PLATFORM_TOOLS_VERSION "36.0.0" CACHE STRING "version string reported by `fastboot --version`")
+set(PLATFORM_TOOLS_VERSION "37.0.3" CACHE STRING "version string reported by `fastboot --version`")
 configure_file(shim/platform_tools_version.h.in
                "${CMAKE_CURRENT_BINARY_DIR}/gen/include/platform_tools_version.h" @ONLY)
 

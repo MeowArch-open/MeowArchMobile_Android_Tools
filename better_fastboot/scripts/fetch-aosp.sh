@@ -61,30 +61,30 @@ fetch() {  # fetch <path-in-tree> <url> <pinned-sha>
     git -C "$AOSP/$path" checkout -q "$sha"
 }
 
-fetch system/core           https://android.googlesource.com/platform/system/core           a3b721a32242006b59cb12bd62c9133632af3a2d
-fetch system/libbase        https://android.googlesource.com/platform/system/libbase        6d19b5c690fa4220c10e42c2326150bbd4d4b7bb
-fetch system/logging        https://android.googlesource.com/platform/system/logging        bcac7c30d88a3773a7c0bc9f5617a23a886331fd
-fetch system/libziparchive  https://android.googlesource.com/platform/system/libziparchive  3861cb86976b51f61193255f61b7bcf99c5f2918
-fetch external/fmtlib       https://android.googlesource.com/platform/external/fmtlib       97ceae9d27415d6444f3e24f491da8ed6902ecfa
-fetch external/zlib         https://android.googlesource.com/platform/external/zlib         f29fc757b1f27c182f36790eb0ccc6cf8ec27e8e
-fetch external/googletest   https://android.googlesource.com/platform/external/googletest   cbeab5d01811d23ea488efc07f2c31f7c53024e2
-fetch external/avb          https://android.googlesource.com/platform/external/avb          761178607206f4cb2af79ed9eec52d8cbd814adb
-fetch system/tools/mkbootimg https://android.googlesource.com/platform/system/tools/mkbootimg d2bb0af5ba6d3198a3e99529c97eda1be0b5a093
-fetch system/extras         https://android.googlesource.com/platform/system/extras         fc2494a2abd7ab21774d03deb09c1362bbb0bba8
-fetch external/e2fsprogs    https://android.googlesource.com/platform/external/e2fsprogs    ef148046cf58dc1009da35ed9edb7a7425e19f39
-fetch external/f2fs-tools   https://android.googlesource.com/platform/external/f2fs-tools   d34dcc887617535a0001ea389a2bb8058f41ea05
+fetch system/core           https://android.googlesource.com/platform/system/core           545d2487e38192a2ce25040897ced877cf6b4f53
+fetch system/libbase        https://android.googlesource.com/platform/system/libbase        fef4173e19d97cd4b4fc09a06bccbf800d0d3937
+fetch system/logging        https://android.googlesource.com/platform/system/logging        d35ba620451b28512f46ebb5421f783fd77968d5
+fetch system/libziparchive  https://android.googlesource.com/platform/system/libziparchive  bdd41f9c99400f241363b035eb64ad3d5f063c82
+fetch external/fmtlib       https://android.googlesource.com/platform/external/fmtlib       e3bef0ad2e9d4ea38ba3b4b2b59e0514f7025fed
+fetch external/zlib         https://android.googlesource.com/platform/external/zlib         8731e6760935ad5289fd64c37d28155a0fa289e3
+fetch external/googletest   https://android.googlesource.com/platform/external/googletest   9bcfc87429e9a9e02ccf2b8424b748f05c4842a5
+fetch external/avb          https://android.googlesource.com/platform/external/avb          ba2dec4b035b0a3b61c5f8f8a74d86bcd450b1ee
+fetch system/tools/mkbootimg https://android.googlesource.com/platform/system/tools/mkbootimg 4a27dd13adf9846e12d585d6fe99a375ebb58396
+fetch system/extras         https://android.googlesource.com/platform/system/extras         1289e9b3f282909eec6e80414e14dcc207bda439
+fetch external/e2fsprogs    https://android.googlesource.com/platform/external/e2fsprogs    3eb17241db7cd4408cc1bce9d25b602465ace8ff
+fetch external/f2fs-tools   https://android.googlesource.com/platform/external/f2fs-tools   c64468cb6397fb63bded0f549438b472f7e7cf88
 # flash-x (payload.bin extraction) needs the two compressors update_engine uses.
 # AOSP's own copies, not the system libraries: mingw has no cross liblzma/libbz2
 # packages, and matching AOSP keeps decode behaviour identical.
 fetch external/xz-embedded  https://android.googlesource.com/platform/external/xz-embedded  d2c16535d139cb185e89120452531bba6b36d3c6
-fetch external/bzip2        https://android.googlesource.com/platform/external/bzip2        0ac9a9daea5cce2e775d5da949508593e2ee9206
+fetch external/bzip2        https://android.googlesource.com/platform/external/bzip2        3395226d307f42172f7f2350f1f54a62ca394353
 
 # development repo — SPARSE: only host/windows/usb (adb_api.h for
 # usb_windows.cpp) and host/windows/prebuilt/usb (Google's prebuilt
 # AdbWinApi.dll/.a + AdbWinUsbApi.dll, exactly what soong links into the
 # official Windows fastboot.exe — AdbWinApi_defaults ships compile_multilib
 # "32", so the Windows target here is i686-w64-mingw32, same as Google).
-DEVELOPMENT_SHA=88f7870b2c652922dc2afb01c076737e8bc50130
+DEVELOPMENT_SHA=4dafd114fab3c3d9543a5aff0ad097f479915176
 if [ -d "$AOSP/development/.git" ]; then
     echo "==> development: exists"
 else

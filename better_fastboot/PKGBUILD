@@ -24,7 +24,7 @@
 # packages install side by side.
 
 pkgname=fastboot-meowarch
-pkgver=36.0.0
+pkgver=37.0.3
 pkgrel=4
 pkgdesc="AOSP host fastboot tool (official usb_linux backend), built standalone — with Android mke2fs/make_f2fs for 'fastboot -w'"
 arch=('x86_64')

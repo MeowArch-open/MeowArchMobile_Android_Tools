@@ -131,25 +131,25 @@ dist — the package installs them side by side (see PKGBUILD for the
 ## Upstream
 
 Sources compile **in place** from the partial AOSP checkout (`../aosp-adbd`).
-Pinned revisions (2025-03 AOSP main — main froze 2025-03-27, so these tips
-are the snapshot):
+Pinned revisions (android17-release, the 26Q2 branch cut 2026-03-25 that the
+platform-tools 37 series is built from):
 
 | component                                   | commit                                     | license    |
 |---------------------------------------------|--------------------------------------------|------------|
-| system/core (fastboot, libsparse, libcutils sockets, diagnose_usb, fs_mgr/liblp, libstorage_literals) | `a3b721a32242006b59cb12bd62c9133632af3a2d` | Apache-2.0 (fastboot: BSD-3) |
-| system/libbase                              | `6d19b5c690fa4220c10e42c2326150bbd4d4b7bb` | Apache-2.0 |
-| system/logging (liblog)                     | `bcac7c30d88a3773a7c0bc9f5617a23a886331fd` | Apache-2.0 |
-| system/libziparchive                        | `3861cb86976b51f61193255f61b7bcf99c5f2918` | Apache-2.0 |
-| system/extras (ext4_utils, mke2fs.conf)     | `fc2494a2abd7ab21774d03deb09c1362bbb0bba8` | Apache-2.0 |
-| system/tools/mkbootimg (bootimg.h headers)  | `d2bb0af5ba6d3198a3e99529c97eda1be0b5a093` | Apache-2.0 |
-| external/avb (libavb headers)               | `761178607206f4cb2af79ed9eec52d8cbd814adb` | BSD-3 (AVB authors) |
-| external/e2fsprogs (mke2fs fork)            | `ef148046cf58dc1009da35ed9edb7a7425e19f39` | GPL-2.0 / LGPL-2.1 |
-| external/f2fs-tools (make_f2fs fork)        | `d34dcc887617535a0001ea389a2bb8058f41ea05` | GPL-2.0 / LGPL-2.1 |
-| external/fmtlib (built into libbase)        | `97ceae9d27415d6444f3e24f491da8ed6902ecfa` | MIT (fmt)          |
-| external/googletest (gtest_prod.h only)     | `cbeab5d01811d23ea488efc07f2c31f7c53024e2` | BSD-3              |
-| external/zlib                               | `f29fc757b1f27c182f36790eb0ccc6cf8ec27e8e` | Zlib               |
+| system/core (fastboot, libsparse, libcutils sockets, diagnose_usb, fs_mgr/liblp, libstorage_literals) | `545d2487e38192a2ce25040897ced877cf6b4f53` | Apache-2.0 (fastboot: BSD-3) |
+| system/libbase                              | `fef4173e19d97cd4b4fc09a06bccbf800d0d3937` | Apache-2.0 |
+| system/logging (liblog)                     | `d35ba620451b28512f46ebb5421f783fd77968d5` | Apache-2.0 |
+| system/libziparchive                        | `bdd41f9c99400f241363b035eb64ad3d5f063c82` | Apache-2.0 |
+| system/extras (ext4_utils, mke2fs.conf)     | `1289e9b3f282909eec6e80414e14dcc207bda439` | Apache-2.0 |
+| system/tools/mkbootimg (bootimg.h headers)  | `4a27dd13adf9846e12d585d6fe99a375ebb58396` | Apache-2.0 |
+| external/avb (libavb headers)               | `ba2dec4b035b0a3b61c5f8f8a74d86bcd450b1ee` | BSD-3 (AVB authors) |
+| external/e2fsprogs (mke2fs fork)            | `3eb17241db7cd4408cc1bce9d25b602465ace8ff` | GPL-2.0 / LGPL-2.1 |
+| external/f2fs-tools (make_f2fs fork)        | `c64468cb6397fb63bded0f549438b472f7e7cf88` | GPL-2.0 / LGPL-2.1 |
+| external/fmtlib (built into libbase)        | `e3bef0ad2e9d4ea38ba3b4b2b59e0514f7025fed` | MIT (fmt)          |
+| external/googletest (gtest_prod.h only)     | `9bcfc87429e9a9e02ccf2b8424b748f05c4842a5` | BSD-3              |
+| external/zlib                               | `8731e6760935ad5289fd64c37d28155a0fa289e3` | Zlib               |
 | external/xz-embedded (libxz, for `flash-x`) | `d2c16535d139cb185e89120452531bba6b36d3c6` | 0BSD / public domain |
-| external/bzip2 (libbz, for `flash-x`)       | `0ac9a9daea5cce2e775d5da949508593e2ee9206` | BSD-like           |
+| external/bzip2 (libbz, for `flash-x`)       | `3395226d307f42172f7f2350f1f54a62ca394353` | BSD-like           |
 
 System libraries (like Arch's own android-tools): `zlib`, `libcrypto`
 (OpenSSL — liblp metadata SHA256 and `flash-x`'s payload checks),
@@ -164,7 +164,7 @@ Header-only reuse from the tree: `libavb` (AVB footer constants),
 `bootimg.h` (boot/vendor-boot header structs), `libstorage_literals`.
 
 `fastboot --version` reports `PLATFORM_TOOLS_VERSION` via a generated shim
-header (default `36.0.0`, the platform-tools series matching the pinned
+header (default `37.0.3`, the platform-tools release matching the pinned
 snapshot; override with `-DPLATFORM_TOOLS_VERSION=...`).
 
 ## Build
