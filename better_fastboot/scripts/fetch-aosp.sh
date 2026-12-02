@@ -45,10 +45,16 @@ mkdir -p "$AOSP"
 
 fetch() {  # fetch <path-in-tree> <url> <pinned-sha>
     local path="$1" url="$2" sha="$3"
-    if [ -d "$AOSP/$path/.git" ]; then
+    # A cached or half-finished tree is only reusable if it sits at the pin:
+    # an interrupted clone leaves the directory (and maybe .git) behind but
+    # no checkout, and a stale pin would otherwise compile against the wrong
+    # sources. Anything else is cleared and fetched again.
+    if [ -d "$AOSP/$path/.git" ] \
+       && [ "$(git -C "$AOSP/$path" rev-parse HEAD 2>/dev/null)" = "$sha" ]; then
         echo "==> $path: exists"
         return
     fi
+    rm -rf "$AOSP/$path"
     echo "==> $path @ ${sha:0:12}"
     # Shallow fetch of the exact SHA (googlesource allows want-by-sha);
     # fall back to a full clone if the server refuses.
