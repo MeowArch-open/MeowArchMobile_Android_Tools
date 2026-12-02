@@ -41,13 +41,22 @@ jobs:
       # It goes after "Install build deps" on purpose: the action's
       # install=detect path runs `pacman -S ccache` before the package db is
       # synced (the container starts with no db), which fails the step.
-      - uses: hendrikmuhs/ccache-action@v1.2
+      # The cache lives inside the workspace on purpose: ccache-action used to
+      # write cache_dir into the *outer* runner's ~/.config/ccache/ccache.conf,
+      # while the compilers inside this container read /root/.cache/ccache —
+      # so restores landed in a directory ccache never looked at and every
+      # run was a full miss. One explicit directory, cached by path.
+      - uses: actions/cache@v4
         with:
-          key: ccache-${{ runner.os }}-${{ github.job }}
+          path: .ccache
+          key: ccache-${{ runner.os }}-${{ github.job }}-${{ hashFiles('**/CMakeLists.txt', '.github/workflows/build.yml') }}
+          restore-keys: ccache-${{ runner.os }}-${{ github.job }}-
       # CMake only consults ccache if it is the launcher; it reads these
       # from the environment for every configure in the job.
       - name: Point CMake at ccache
         run: |
+          echo "CCACHE_DIR=${GITHUB_WORKSPACE}/.ccache" >> "$GITHUB_ENV"
+          echo "CCACHE_MAXSIZE=1G" >> "$GITHUB_ENV"
           echo "CMAKE_C_COMPILER_LAUNCHER=ccache" >> "$GITHUB_ENV"
           echo "CMAKE_CXX_COMPILER_LAUNCHER=ccache" >> "$GITHUB_ENV"
           # ccache's default COMPILERCHECK hashes the compiler's size and
@@ -179,13 +188,22 @@ jobs:
       # It goes after "Install build deps" on purpose: the action's
       # install=detect path runs `pacman -S ccache` before the package db is
       # synced (the container starts with no db), which fails the step.
-      - uses: hendrikmuhs/ccache-action@v1.2
+      # The cache lives inside the workspace on purpose: ccache-action used to
+      # write cache_dir into the *outer* runner's ~/.config/ccache/ccache.conf,
+      # while the compilers inside this container read /root/.cache/ccache —
+      # so restores landed in a directory ccache never looked at and every
+      # run was a full miss. One explicit directory, cached by path.
+      - uses: actions/cache@v4
         with:
-          key: ccache-${{ runner.os }}-${{ github.job }}
+          path: .ccache
+          key: ccache-${{ runner.os }}-${{ github.job }}-${{ hashFiles('**/CMakeLists.txt', '.github/workflows/build.yml') }}
+          restore-keys: ccache-${{ runner.os }}-${{ github.job }}-
       # CMake only consults ccache if it is the launcher; it reads these
       # from the environment for every configure in the job.
       - name: Point CMake at ccache
         run: |
+          echo "CCACHE_DIR=${GITHUB_WORKSPACE}/.ccache" >> "$GITHUB_ENV"
+          echo "CCACHE_MAXSIZE=1G" >> "$GITHUB_ENV"
           echo "CMAKE_C_COMPILER_LAUNCHER=ccache" >> "$GITHUB_ENV"
           echo "CMAKE_CXX_COMPILER_LAUNCHER=ccache" >> "$GITHUB_ENV"
           # ccache's default COMPILERCHECK hashes the compiler's size and
@@ -300,13 +318,22 @@ jobs:
       # It goes after "Install build deps" on purpose: the action's
       # install=detect path runs `pacman -S ccache` before the package db is
       # synced (the container starts with no db), which fails the step.
-      - uses: hendrikmuhs/ccache-action@v1.2
+      # The cache lives inside the workspace on purpose: ccache-action used to
+      # write cache_dir into the *outer* runner's ~/.config/ccache/ccache.conf,
+      # while the compilers inside this container read /root/.cache/ccache —
+      # so restores landed in a directory ccache never looked at and every
+      # run was a full miss. One explicit directory, cached by path.
+      - uses: actions/cache@v4
         with:
-          key: ccache-${{ runner.os }}-${{ github.job }}
+          path: .ccache
+          key: ccache-${{ runner.os }}-${{ github.job }}-${{ hashFiles('**/CMakeLists.txt', '.github/workflows/build.yml') }}
+          restore-keys: ccache-${{ runner.os }}-${{ github.job }}-
       # CMake only consults ccache if it is the launcher; it reads these
       # from the environment for every configure in the job.
       - name: Point CMake at ccache
         run: |
+          echo "CCACHE_DIR=${GITHUB_WORKSPACE}/.ccache" >> "$GITHUB_ENV"
+          echo "CCACHE_MAXSIZE=1G" >> "$GITHUB_ENV"
           echo "CMAKE_C_COMPILER_LAUNCHER=ccache" >> "$GITHUB_ENV"
           echo "CMAKE_CXX_COMPILER_LAUNCHER=ccache" >> "$GITHUB_ENV"
           # ccache's default COMPILERCHECK hashes the compiler's size and
@@ -492,13 +519,22 @@ jobs:
       # It goes after "Install build deps" on purpose: the action's
       # install=detect path runs `pacman -S ccache` before the package db is
       # synced (the container starts with no db), which fails the step.
-      - uses: hendrikmuhs/ccache-action@v1.2
+      # The cache lives inside the workspace on purpose: ccache-action used to
+      # write cache_dir into the *outer* runner's ~/.config/ccache/ccache.conf,
+      # while the compilers inside this container read /root/.cache/ccache —
+      # so restores landed in a directory ccache never looked at and every
+      # run was a full miss. One explicit directory, cached by path.
+      - uses: actions/cache@v4
         with:
-          key: ccache-${{ runner.os }}-${{ github.job }}
+          path: .ccache
+          key: ccache-${{ runner.os }}-${{ github.job }}-${{ hashFiles('**/CMakeLists.txt', '.github/workflows/build.yml') }}
+          restore-keys: ccache-${{ runner.os }}-${{ github.job }}-
       # CMake only consults ccache if it is the launcher; it reads these
       # from the environment for every configure in the job.
       - name: Point CMake at ccache
         run: |
+          echo "CCACHE_DIR=${GITHUB_WORKSPACE}/.ccache" >> "$GITHUB_ENV"
+          echo "CCACHE_MAXSIZE=1G" >> "$GITHUB_ENV"
           echo "CMAKE_C_COMPILER_LAUNCHER=ccache" >> "$GITHUB_ENV"
           echo "CMAKE_CXX_COMPILER_LAUNCHER=ccache" >> "$GITHUB_ENV"
           # ccache's default COMPILERCHECK hashes the compiler's size and
@@ -867,13 +903,22 @@ jobs:
       # It goes after "Install build deps" on purpose: the action's
       # install=detect path runs `pacman -S ccache` before the package db is
       # synced (the container starts with no db), which fails the step.
-      - uses: hendrikmuhs/ccache-action@v1.2
+      # The cache lives inside the workspace on purpose: ccache-action used to
+      # write cache_dir into the *outer* runner's ~/.config/ccache/ccache.conf,
+      # while the compilers inside this container read /root/.cache/ccache —
+      # so restores landed in a directory ccache never looked at and every
+      # run was a full miss. One explicit directory, cached by path.
+      - uses: actions/cache@v4
         with:
-          key: ccache-${{ runner.os }}-${{ github.job }}
+          path: .ccache
+          key: ccache-${{ runner.os }}-${{ github.job }}-${{ hashFiles('**/CMakeLists.txt', '.github/workflows/build.yml') }}
+          restore-keys: ccache-${{ runner.os }}-${{ github.job }}-
       # CMake only consults ccache if it is the launcher; it reads these
       # from the environment for every configure in the job.
       - name: Point CMake at ccache
         run: |
+          echo "CCACHE_DIR=${GITHUB_WORKSPACE}/.ccache" >> "$GITHUB_ENV"
+          echo "CCACHE_MAXSIZE=1G" >> "$GITHUB_ENV"
           echo "CMAKE_C_COMPILER_LAUNCHER=ccache" >> "$GITHUB_ENV"
           echo "CMAKE_CXX_COMPILER_LAUNCHER=ccache" >> "$GITHUB_ENV"
           # ccache's default COMPILERCHECK hashes the compiler's size and
@@ -1004,13 +1049,22 @@ jobs:
       # It goes after "Install build deps" on purpose: the action's
       # install=detect path runs `pacman -S ccache` before the package db is
       # synced (the container starts with no db), which fails the step.
-      - uses: hendrikmuhs/ccache-action@v1.2
+      # The cache lives inside the workspace on purpose: ccache-action used to
+      # write cache_dir into the *outer* runner's ~/.config/ccache/ccache.conf,
+      # while the compilers inside this container read /root/.cache/ccache —
+      # so restores landed in a directory ccache never looked at and every
+      # run was a full miss. One explicit directory, cached by path.
+      - uses: actions/cache@v4
         with:
-          key: ccache-${{ runner.os }}-${{ github.job }}
+          path: .ccache
+          key: ccache-${{ runner.os }}-${{ github.job }}-${{ hashFiles('**/CMakeLists.txt', '.github/workflows/build.yml') }}
+          restore-keys: ccache-${{ runner.os }}-${{ github.job }}-
       # CMake only consults ccache if it is the launcher; it reads these
       # from the environment for every configure in the job.
       - name: Point CMake at ccache
         run: |
+          echo "CCACHE_DIR=${GITHUB_WORKSPACE}/.ccache" >> "$GITHUB_ENV"
+          echo "CCACHE_MAXSIZE=1G" >> "$GITHUB_ENV"
           echo "CMAKE_C_COMPILER_LAUNCHER=ccache" >> "$GITHUB_ENV"
           echo "CMAKE_CXX_COMPILER_LAUNCHER=ccache" >> "$GITHUB_ENV"
           # ccache's default COMPILERCHECK hashes the compiler's size and
