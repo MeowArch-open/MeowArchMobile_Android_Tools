@@ -30,10 +30,26 @@ jobs:
       image: archlinux:base-devel
     timeout-minutes: 45
     steps:
-      # Every job builds ~900 TUs of the same pinned AOSP sources. ccache
-      # makes the CI cache (not the runner's disk) the compiler cache, so a
-      # rebuild after a one-line change only recompiles what changed.
+      - name: Install build deps
+        run: |
+          pacman -Syu --noconfirm --needed ccache \
+            git clang compiler-rt libc++ libc++abi lld cmake ninja make \
+            protobuf libcap brotli zstd lz4 gcc-libs curl android-tools
+
+      # ccache as a compiler cache. Every job builds the same pinned AOSP
+      # sources, so a one-line change should only recompile what changed.
+      # It goes after "Install build deps" on purpose: the action's
+      # install=detect path runs `pacman -S ccache` before the package db is
+      # synced (the container starts with no db), which fails the step.
       - uses: hendrikmuhs/ccache-action@v1.2
+        with:
+          key: ccache-${{ runner.os }}-${{ github.job }}
+      # CMake only consults ccache if it is the launcher; it reads these
+      # from the environment for every configure in the job.
+      - name: Point CMake at ccache
+        run: |
+          echo "CMAKE_C_COMPILER_LAUNCHER=ccache" >> "$GITHUB_ENV"
+          echo "CMAKE_CXX_COMPILER_LAUNCHER=ccache" >> "$GITHUB_ENV"
       - uses: actions/cache@v4
         with:
           path: |
@@ -41,11 +57,6 @@ jobs:
             aosp-*/external/protobuf/third_party/utf8_range
           key: deps-${{ runner.os }}-${{ hashFiles('**/CMakeLists.txt', '.github/workflows/build.yml') }}
           restore-keys: deps-${{ runner.os }}-
-      - name: Install build deps
-        run: |
-          pacman -Syu --noconfirm --needed ccache \
-            git clang compiler-rt libc++ libc++abi lld cmake ninja make \
-            protobuf libcap brotli zstd lz4 gcc-libs curl android-tools
 
       - uses: actions/checkout@v4
 
@@ -143,17 +154,6 @@ jobs:
       image: archlinux:base-devel
     timeout-minutes: 60
     steps:
-      # Every job builds ~900 TUs of the same pinned AOSP sources. ccache
-      # makes the CI cache (not the runner's disk) the compiler cache, so a
-      # rebuild after a one-line change only recompiles what changed.
-      - uses: hendrikmuhs/ccache-action@v1.2
-      - uses: actions/cache@v4
-        with:
-          path: |
-            **/build-*/_deps
-            aosp-*/external/protobuf/third_party/utf8_range
-          key: deps-${{ runner.os }}-${{ hashFiles('**/CMakeLists.txt', '.github/workflows/build.yml') }}
-          restore-keys: deps-${{ runner.os }}-
       - name: Install build deps
         run: |
           pacman -Syu --noconfirm --needed ccache \
@@ -161,6 +161,28 @@ jobs:
             protobuf libcap brotli zstd lz4 gcc-libs curl \
             aarch64-linux-gnu-gcc aarch64-linux-gnu-binutils \
             qemu-user-static fakeroot sudo
+
+      # ccache as a compiler cache. Every job builds the same pinned AOSP
+      # sources, so a one-line change should only recompile what changed.
+      # It goes after "Install build deps" on purpose: the action's
+      # install=detect path runs `pacman -S ccache` before the package db is
+      # synced (the container starts with no db), which fails the step.
+      - uses: hendrikmuhs/ccache-action@v1.2
+        with:
+          key: ccache-${{ runner.os }}-${{ github.job }}
+      # CMake only consults ccache if it is the launcher; it reads these
+      # from the environment for every configure in the job.
+      - name: Point CMake at ccache
+        run: |
+          echo "CMAKE_C_COMPILER_LAUNCHER=ccache" >> "$GITHUB_ENV"
+          echo "CMAKE_CXX_COMPILER_LAUNCHER=ccache" >> "$GITHUB_ENV"
+      - uses: actions/cache@v4
+        with:
+          path: |
+            **/build-*/_deps
+            aosp-*/external/protobuf/third_party/utf8_range
+          key: deps-${{ runner.os }}-${{ hashFiles('**/CMakeLists.txt', '.github/workflows/build.yml') }}
+          restore-keys: deps-${{ runner.os }}-
 
       - uses: actions/checkout@v4
 
@@ -238,17 +260,6 @@ jobs:
       image: archlinux:base-devel
     timeout-minutes: 60
     steps:
-      # Every job builds ~900 TUs of the same pinned AOSP sources. ccache
-      # makes the CI cache (not the runner's disk) the compiler cache, so a
-      # rebuild after a one-line change only recompiles what changed.
-      - uses: hendrikmuhs/ccache-action@v1.2
-      - uses: actions/cache@v4
-        with:
-          path: |
-            **/build-*/_deps
-            aosp-*/external/protobuf/third_party/utf8_range
-          key: deps-${{ runner.os }}-${{ hashFiles('**/CMakeLists.txt', '.github/workflows/build.yml') }}
-          restore-keys: deps-${{ runner.os }}-
       - name: Install build deps
         run: |
           # libc++/libc++abi are required, not optional: adb's types.h
@@ -259,6 +270,28 @@ jobs:
             git clang cmake ninja make pkgconf zlib gcc-libs libc++ libc++abi \
             fakeroot curl python lz4 zstd brotli libusb systemd-libs \
             zsh fish
+
+      # ccache as a compiler cache. Every job builds the same pinned AOSP
+      # sources, so a one-line change should only recompile what changed.
+      # It goes after "Install build deps" on purpose: the action's
+      # install=detect path runs `pacman -S ccache` before the package db is
+      # synced (the container starts with no db), which fails the step.
+      - uses: hendrikmuhs/ccache-action@v1.2
+        with:
+          key: ccache-${{ runner.os }}-${{ github.job }}
+      # CMake only consults ccache if it is the launcher; it reads these
+      # from the environment for every configure in the job.
+      - name: Point CMake at ccache
+        run: |
+          echo "CMAKE_C_COMPILER_LAUNCHER=ccache" >> "$GITHUB_ENV"
+          echo "CMAKE_CXX_COMPILER_LAUNCHER=ccache" >> "$GITHUB_ENV"
+      - uses: actions/cache@v4
+        with:
+          path: |
+            **/build-*/_deps
+            aosp-*/external/protobuf/third_party/utf8_range
+          key: deps-${{ runner.os }}-${{ hashFiles('**/CMakeLists.txt', '.github/workflows/build.yml') }}
+          restore-keys: deps-${{ runner.os }}-
 
       - uses: actions/checkout@v4
 
@@ -405,17 +438,6 @@ jobs:
       image: archlinux:base-devel
     timeout-minutes: 90
     steps:
-      # Every job builds ~900 TUs of the same pinned AOSP sources. ccache
-      # makes the CI cache (not the runner's disk) the compiler cache, so a
-      # rebuild after a one-line change only recompiles what changed.
-      - uses: hendrikmuhs/ccache-action@v1.2
-      - uses: actions/cache@v4
-        with:
-          path: |
-            **/build-*/_deps
-            aosp-*/external/protobuf/third_party/utf8_range
-          key: deps-${{ runner.os }}-${{ hashFiles('**/CMakeLists.txt', '.github/workflows/build.yml') }}
-          restore-keys: deps-${{ runner.os }}-
       - name: Install build deps
         run: |
           # libc++/libc++abi are for the HOST protoc this job downloads from
@@ -428,6 +450,28 @@ jobs:
             git cmake ninja make pkgconf fakeroot curl python \
             libc++ libc++abi gcc-libs \
             mingw-w64-gcc mingw-w64-crt mingw-w64-headers mingw-w64-winpthreads
+
+      # ccache as a compiler cache. Every job builds the same pinned AOSP
+      # sources, so a one-line change should only recompile what changed.
+      # It goes after "Install build deps" on purpose: the action's
+      # install=detect path runs `pacman -S ccache` before the package db is
+      # synced (the container starts with no db), which fails the step.
+      - uses: hendrikmuhs/ccache-action@v1.2
+        with:
+          key: ccache-${{ runner.os }}-${{ github.job }}
+      # CMake only consults ccache if it is the launcher; it reads these
+      # from the environment for every configure in the job.
+      - name: Point CMake at ccache
+        run: |
+          echo "CMAKE_C_COMPILER_LAUNCHER=ccache" >> "$GITHUB_ENV"
+          echo "CMAKE_CXX_COMPILER_LAUNCHER=ccache" >> "$GITHUB_ENV"
+      - uses: actions/cache@v4
+        with:
+          path: |
+            **/build-*/_deps
+            aosp-*/external/protobuf/third_party/utf8_range
+          key: deps-${{ runner.os }}-${{ hashFiles('**/CMakeLists.txt', '.github/workflows/build.yml') }}
+          restore-keys: deps-${{ runner.os }}-
 
       - uses: actions/checkout@v4
 
@@ -764,10 +808,26 @@ jobs:
       image: archlinux:base-devel
     timeout-minutes: 45
     steps:
-      # Every job builds ~900 TUs of the same pinned AOSP sources. ccache
-      # makes the CI cache (not the runner's disk) the compiler cache, so a
-      # rebuild after a one-line change only recompiles what changed.
+      - name: Install build deps
+        run: |
+          pacman -Syu --noconfirm --needed ccache \
+            git clang cmake ninja make pkgconf zlib openssl gcc-libs \
+            fakeroot curl python android-tools zsh fish
+
+      # ccache as a compiler cache. Every job builds the same pinned AOSP
+      # sources, so a one-line change should only recompile what changed.
+      # It goes after "Install build deps" on purpose: the action's
+      # install=detect path runs `pacman -S ccache` before the package db is
+      # synced (the container starts with no db), which fails the step.
       - uses: hendrikmuhs/ccache-action@v1.2
+        with:
+          key: ccache-${{ runner.os }}-${{ github.job }}
+      # CMake only consults ccache if it is the launcher; it reads these
+      # from the environment for every configure in the job.
+      - name: Point CMake at ccache
+        run: |
+          echo "CMAKE_C_COMPILER_LAUNCHER=ccache" >> "$GITHUB_ENV"
+          echo "CMAKE_CXX_COMPILER_LAUNCHER=ccache" >> "$GITHUB_ENV"
       - uses: actions/cache@v4
         with:
           path: |
@@ -775,11 +835,6 @@ jobs:
             aosp-*/external/protobuf/third_party/utf8_range
           key: deps-${{ runner.os }}-${{ hashFiles('**/CMakeLists.txt', '.github/workflows/build.yml') }}
           restore-keys: deps-${{ runner.os }}-
-      - name: Install build deps
-        run: |
-          pacman -Syu --noconfirm --needed ccache \
-            git clang cmake ninja make pkgconf zlib openssl gcc-libs \
-            fakeroot curl python android-tools zsh fish
 
       - uses: actions/checkout@v4
 
@@ -878,10 +933,26 @@ jobs:
       image: archlinux:base-devel
     timeout-minutes: 60
     steps:
-      # Every job builds ~900 TUs of the same pinned AOSP sources. ccache
-      # makes the CI cache (not the runner's disk) the compiler cache, so a
-      # rebuild after a one-line change only recompiles what changed.
+      - name: Install build deps
+        run: |
+          pacman -Syu --noconfirm --needed ccache \
+            git cmake ninja make pkgconf fakeroot curl python \
+            mingw-w64-gcc mingw-w64-crt mingw-w64-headers mingw-w64-winpthreads
+
+      # ccache as a compiler cache. Every job builds the same pinned AOSP
+      # sources, so a one-line change should only recompile what changed.
+      # It goes after "Install build deps" on purpose: the action's
+      # install=detect path runs `pacman -S ccache` before the package db is
+      # synced (the container starts with no db), which fails the step.
       - uses: hendrikmuhs/ccache-action@v1.2
+        with:
+          key: ccache-${{ runner.os }}-${{ github.job }}
+      # CMake only consults ccache if it is the launcher; it reads these
+      # from the environment for every configure in the job.
+      - name: Point CMake at ccache
+        run: |
+          echo "CMAKE_C_COMPILER_LAUNCHER=ccache" >> "$GITHUB_ENV"
+          echo "CMAKE_CXX_COMPILER_LAUNCHER=ccache" >> "$GITHUB_ENV"
       - uses: actions/cache@v4
         with:
           path: |
@@ -889,11 +960,6 @@ jobs:
             aosp-*/external/protobuf/third_party/utf8_range
           key: deps-${{ runner.os }}-${{ hashFiles('**/CMakeLists.txt', '.github/workflows/build.yml') }}
           restore-keys: deps-${{ runner.os }}-
-      - name: Install build deps
-        run: |
-          pacman -Syu --noconfirm --needed ccache \
-            git cmake ninja make pkgconf fakeroot curl python \
-            mingw-w64-gcc mingw-w64-crt mingw-w64-headers mingw-w64-winpthreads
 
       - uses: actions/checkout@v4
 
