@@ -772,9 +772,12 @@ DRIVE
         *"build: \"meowarch-adb\""*) ok "server-status carries our build stamp" ;;
         *) bad "server-status: $ST" ;;
     esac
+    # Since the 26Q2 tree the status always carries an mdns_backend field;
+    # what must not happen is a claim of a working backend. The shim answers
+    # MDNS_DISABLED (see shim/mdns/mdns_stub.cpp).
     case "$ST" in
-        *mdns_backend*) bad "server-status should not claim an mDNS backend" ;;
-        *) ok "server-status reports no mDNS backend" ;;
+        *"mdns_backend: MDNS_DISABLED"*) ok "server-status reports no mDNS backend" ;;
+        *) bad "server-status mDNS backend: $ST" ;;
     esac
 fi
 
