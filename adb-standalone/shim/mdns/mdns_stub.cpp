@@ -22,8 +22,10 @@
 #include <string>
 
 #include "adb_mdns.h"
+#include "client/mdns_tracker.h"
 #include "client/mdns_utils.h"
 #include "client/transport_mdns.h"
+#include "socket.h"
 
 namespace mdns {
 
@@ -39,6 +41,12 @@ bool should_use_openscreen() {
 }
 
 }  // namespace mdns
+
+#ifdef _WIN32
+asocket* create_mdns_tracker() {
+    return nullptr;
+}
+#endif
 
 // Upstream's entry point picks between the backends; there are none to pick.
 void init_mdns_transport_discovery() {}
@@ -64,3 +72,9 @@ std::optional<ServiceInfo> mdns_get_pairing_service_info(const std::string&) {
 bool adb_secure_connect_by_service_name(const std::string&) {
     return false;
 }
+
+// client/mdns_tracker.cpp is Linux-only here (it pulls the protobuf text
+// formatter and adb_wifi's device_tracker_enqueue, which the Windows build
+// leaves out), but services.cpp calls create_mdns_tracker() to serve
+// `mdns track-services`. With no backend the table is always empty, so the
+// Windows build answers with a closed socket instead of an empty stream.
