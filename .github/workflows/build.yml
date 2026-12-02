@@ -61,7 +61,7 @@ jobs:
           # the same TU compiled in two runs never matches. base_dir makes
           # ccache hash those paths relative to the workspace instead.
           echo "CCACHE_BASEDIR=${GITHUB_WORKSPACE}" >> "$GITHUB_ENV"
-          echo "CCACHE_HASHDIR=false" >> "$GITHUB_ENV"
+          echo "CCACHE_NOHASHDIR=true" >> "$GITHUB_ENV"
       - uses: actions/cache@v4
         with:
           path: |
@@ -199,7 +199,7 @@ jobs:
           # the same TU compiled in two runs never matches. base_dir makes
           # ccache hash those paths relative to the workspace instead.
           echo "CCACHE_BASEDIR=${GITHUB_WORKSPACE}" >> "$GITHUB_ENV"
-          echo "CCACHE_HASHDIR=false" >> "$GITHUB_ENV"
+          echo "CCACHE_NOHASHDIR=true" >> "$GITHUB_ENV"
       - uses: actions/cache@v4
         with:
           path: |
@@ -320,7 +320,7 @@ jobs:
           # the same TU compiled in two runs never matches. base_dir makes
           # ccache hash those paths relative to the workspace instead.
           echo "CCACHE_BASEDIR=${GITHUB_WORKSPACE}" >> "$GITHUB_ENV"
-          echo "CCACHE_HASHDIR=false" >> "$GITHUB_ENV"
+          echo "CCACHE_NOHASHDIR=true" >> "$GITHUB_ENV"
       - uses: actions/cache@v4
         with:
           path: |
@@ -512,7 +512,7 @@ jobs:
           # the same TU compiled in two runs never matches. base_dir makes
           # ccache hash those paths relative to the workspace instead.
           echo "CCACHE_BASEDIR=${GITHUB_WORKSPACE}" >> "$GITHUB_ENV"
-          echo "CCACHE_HASHDIR=false" >> "$GITHUB_ENV"
+          echo "CCACHE_NOHASHDIR=true" >> "$GITHUB_ENV"
       - uses: actions/cache@v4
         with:
           path: |
@@ -887,7 +887,7 @@ jobs:
           # the same TU compiled in two runs never matches. base_dir makes
           # ccache hash those paths relative to the workspace instead.
           echo "CCACHE_BASEDIR=${GITHUB_WORKSPACE}" >> "$GITHUB_ENV"
-          echo "CCACHE_HASHDIR=false" >> "$GITHUB_ENV"
+          echo "CCACHE_NOHASHDIR=true" >> "$GITHUB_ENV"
       - uses: actions/cache@v4
         with:
           path: |
@@ -1024,7 +1024,7 @@ jobs:
           # the same TU compiled in two runs never matches. base_dir makes
           # ccache hash those paths relative to the workspace instead.
           echo "CCACHE_BASEDIR=${GITHUB_WORKSPACE}" >> "$GITHUB_ENV"
-          echo "CCACHE_HASHDIR=false" >> "$GITHUB_ENV"
+          echo "CCACHE_NOHASHDIR=true" >> "$GITHUB_ENV"
       - uses: actions/cache@v4
         with:
           path: |
