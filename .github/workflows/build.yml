@@ -1137,8 +1137,9 @@ jobs:
           # The artifact store drops the exec bit; the exes are what users run.
           chmod 755 "$NAME"/*.exe
           # The official zip carries only what a user runs: no selftest, no
-          # Python test scaffolding.
-          rm -f "$NAME"/fastboot_selftest.exe "$NAME"/*.py "$NAME"/help-baseline-en.txt
+          # unit-test binaries, no Python test scaffolding.
+          rm -f "$NAME"/fastboot_selftest.exe "$NAME"/test_*.exe \
+                "$NAME"/*.py "$NAME"/help-baseline-en.txt
           # Platform-tools layout, both command names, and the DLLs nobody else
           # provides.
           test -f "$NAME/adb.exe"
