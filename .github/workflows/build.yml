@@ -50,6 +50,11 @@ jobs:
         run: |
           echo "CMAKE_C_COMPILER_LAUNCHER=ccache" >> "$GITHUB_ENV"
           echo "CMAKE_CXX_COMPILER_LAUNCHER=ccache" >> "$GITHUB_ENV"
+          # ccache's default COMPILERCHECK hashes the compiler's size and
+          # mtime. pacman reinstalls clang/mingw every run, so the mtime
+          # changes and every object is a miss even for a byte-identical
+          # compiler. Hash the content instead.
+          echo "CCACHE_COMPILERCHECK=content" >> "$GITHUB_ENV"
       - uses: actions/cache@v4
         with:
           path: |
@@ -176,6 +181,11 @@ jobs:
         run: |
           echo "CMAKE_C_COMPILER_LAUNCHER=ccache" >> "$GITHUB_ENV"
           echo "CMAKE_CXX_COMPILER_LAUNCHER=ccache" >> "$GITHUB_ENV"
+          # ccache's default COMPILERCHECK hashes the compiler's size and
+          # mtime. pacman reinstalls clang/mingw every run, so the mtime
+          # changes and every object is a miss even for a byte-identical
+          # compiler. Hash the content instead.
+          echo "CCACHE_COMPILERCHECK=content" >> "$GITHUB_ENV"
       - uses: actions/cache@v4
         with:
           path: |
@@ -285,6 +295,11 @@ jobs:
         run: |
           echo "CMAKE_C_COMPILER_LAUNCHER=ccache" >> "$GITHUB_ENV"
           echo "CMAKE_CXX_COMPILER_LAUNCHER=ccache" >> "$GITHUB_ENV"
+          # ccache's default COMPILERCHECK hashes the compiler's size and
+          # mtime. pacman reinstalls clang/mingw every run, so the mtime
+          # changes and every object is a miss even for a byte-identical
+          # compiler. Hash the content instead.
+          echo "CCACHE_COMPILERCHECK=content" >> "$GITHUB_ENV"
       - uses: actions/cache@v4
         with:
           path: |
@@ -465,6 +480,11 @@ jobs:
         run: |
           echo "CMAKE_C_COMPILER_LAUNCHER=ccache" >> "$GITHUB_ENV"
           echo "CMAKE_CXX_COMPILER_LAUNCHER=ccache" >> "$GITHUB_ENV"
+          # ccache's default COMPILERCHECK hashes the compiler's size and
+          # mtime. pacman reinstalls clang/mingw every run, so the mtime
+          # changes and every object is a miss even for a byte-identical
+          # compiler. Hash the content instead.
+          echo "CCACHE_COMPILERCHECK=content" >> "$GITHUB_ENV"
       - uses: actions/cache@v4
         with:
           path: |
@@ -828,6 +848,11 @@ jobs:
         run: |
           echo "CMAKE_C_COMPILER_LAUNCHER=ccache" >> "$GITHUB_ENV"
           echo "CMAKE_CXX_COMPILER_LAUNCHER=ccache" >> "$GITHUB_ENV"
+          # ccache's default COMPILERCHECK hashes the compiler's size and
+          # mtime. pacman reinstalls clang/mingw every run, so the mtime
+          # changes and every object is a miss even for a byte-identical
+          # compiler. Hash the content instead.
+          echo "CCACHE_COMPILERCHECK=content" >> "$GITHUB_ENV"
       - uses: actions/cache@v4
         with:
           path: |
@@ -953,6 +978,11 @@ jobs:
         run: |
           echo "CMAKE_C_COMPILER_LAUNCHER=ccache" >> "$GITHUB_ENV"
           echo "CMAKE_CXX_COMPILER_LAUNCHER=ccache" >> "$GITHUB_ENV"
+          # ccache's default COMPILERCHECK hashes the compiler's size and
+          # mtime. pacman reinstalls clang/mingw every run, so the mtime
+          # changes and every object is a miss even for a byte-identical
+          # compiler. Hash the content instead.
+          echo "CCACHE_COMPILERCHECK=content" >> "$GITHUB_ENV"
       - uses: actions/cache@v4
         with:
           path: |
