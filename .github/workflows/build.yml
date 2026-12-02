@@ -55,6 +55,13 @@ jobs:
           # changes and every object is a miss even for a byte-identical
           # compiler. Hash the content instead.
           echo "CCACHE_COMPILERCHECK=content" >> "$GITHUB_ENV"
+          # Every runner's checkout lives in a different absolute path
+          # (/home/runner/work/<repo>/<repo> vs /__w/<repo>/<repo>), and the
+          # default hash_dir=true folds the source's CWD into every key, so
+          # the same TU compiled in two runs never matches. base_dir makes
+          # ccache hash those paths relative to the workspace instead.
+          echo "CCACHE_BASEDIR=${GITHUB_WORKSPACE}" >> "$GITHUB_ENV"
+          echo "CCACHE_HASHDIR=false" >> "$GITHUB_ENV"
       - uses: actions/cache@v4
         with:
           path: |
@@ -186,6 +193,13 @@ jobs:
           # changes and every object is a miss even for a byte-identical
           # compiler. Hash the content instead.
           echo "CCACHE_COMPILERCHECK=content" >> "$GITHUB_ENV"
+          # Every runner's checkout lives in a different absolute path
+          # (/home/runner/work/<repo>/<repo> vs /__w/<repo>/<repo>), and the
+          # default hash_dir=true folds the source's CWD into every key, so
+          # the same TU compiled in two runs never matches. base_dir makes
+          # ccache hash those paths relative to the workspace instead.
+          echo "CCACHE_BASEDIR=${GITHUB_WORKSPACE}" >> "$GITHUB_ENV"
+          echo "CCACHE_HASHDIR=false" >> "$GITHUB_ENV"
       - uses: actions/cache@v4
         with:
           path: |
@@ -300,6 +314,13 @@ jobs:
           # changes and every object is a miss even for a byte-identical
           # compiler. Hash the content instead.
           echo "CCACHE_COMPILERCHECK=content" >> "$GITHUB_ENV"
+          # Every runner's checkout lives in a different absolute path
+          # (/home/runner/work/<repo>/<repo> vs /__w/<repo>/<repo>), and the
+          # default hash_dir=true folds the source's CWD into every key, so
+          # the same TU compiled in two runs never matches. base_dir makes
+          # ccache hash those paths relative to the workspace instead.
+          echo "CCACHE_BASEDIR=${GITHUB_WORKSPACE}" >> "$GITHUB_ENV"
+          echo "CCACHE_HASHDIR=false" >> "$GITHUB_ENV"
       - uses: actions/cache@v4
         with:
           path: |
@@ -485,6 +506,13 @@ jobs:
           # changes and every object is a miss even for a byte-identical
           # compiler. Hash the content instead.
           echo "CCACHE_COMPILERCHECK=content" >> "$GITHUB_ENV"
+          # Every runner's checkout lives in a different absolute path
+          # (/home/runner/work/<repo>/<repo> vs /__w/<repo>/<repo>), and the
+          # default hash_dir=true folds the source's CWD into every key, so
+          # the same TU compiled in two runs never matches. base_dir makes
+          # ccache hash those paths relative to the workspace instead.
+          echo "CCACHE_BASEDIR=${GITHUB_WORKSPACE}" >> "$GITHUB_ENV"
+          echo "CCACHE_HASHDIR=false" >> "$GITHUB_ENV"
       - uses: actions/cache@v4
         with:
           path: |
@@ -853,6 +881,13 @@ jobs:
           # changes and every object is a miss even for a byte-identical
           # compiler. Hash the content instead.
           echo "CCACHE_COMPILERCHECK=content" >> "$GITHUB_ENV"
+          # Every runner's checkout lives in a different absolute path
+          # (/home/runner/work/<repo>/<repo> vs /__w/<repo>/<repo>), and the
+          # default hash_dir=true folds the source's CWD into every key, so
+          # the same TU compiled in two runs never matches. base_dir makes
+          # ccache hash those paths relative to the workspace instead.
+          echo "CCACHE_BASEDIR=${GITHUB_WORKSPACE}" >> "$GITHUB_ENV"
+          echo "CCACHE_HASHDIR=false" >> "$GITHUB_ENV"
       - uses: actions/cache@v4
         with:
           path: |
@@ -983,6 +1018,13 @@ jobs:
           # changes and every object is a miss even for a byte-identical
           # compiler. Hash the content instead.
           echo "CCACHE_COMPILERCHECK=content" >> "$GITHUB_ENV"
+          # Every runner's checkout lives in a different absolute path
+          # (/home/runner/work/<repo>/<repo> vs /__w/<repo>/<repo>), and the
+          # default hash_dir=true folds the source's CWD into every key, so
+          # the same TU compiled in two runs never matches. base_dir makes
+          # ccache hash those paths relative to the workspace instead.
+          echo "CCACHE_BASEDIR=${GITHUB_WORKSPACE}" >> "$GITHUB_ENV"
+          echo "CCACHE_HASHDIR=false" >> "$GITHUB_ENV"
       - uses: actions/cache@v4
         with:
           path: |
@@ -990,13 +1032,6 @@ jobs:
             aosp-*/external/protobuf/third_party/utf8_range
           key: deps-${{ runner.os }}-${{ hashFiles('**/CMakeLists.txt', '.github/workflows/build.yml') }}
           restore-keys: deps-${{ runner.os }}-
-
-      - name: Explain the ccache miss
-        run: |
-          set -x
-          ccache -p | head -40
-          ccache --show-config | grep -iE 'compilercheck|hash_dir|sloppiness|base_dir|absolute|depend' || true
-          ccache --evict-older-than 0s --trim-dir "$CCACHE_DIR" >/dev/null 2>&1 || true
 
       - uses: actions/checkout@v4
 
