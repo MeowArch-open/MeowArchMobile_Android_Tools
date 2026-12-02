@@ -991,6 +991,13 @@ jobs:
           key: deps-${{ runner.os }}-${{ hashFiles('**/CMakeLists.txt', '.github/workflows/build.yml') }}
           restore-keys: deps-${{ runner.os }}-
 
+      - name: Explain the ccache miss
+        run: |
+          set -x
+          ccache -p | head -40
+          ccache --show-config | grep -iE 'compilercheck|hash_dir|sloppiness|base_dir|absolute|depend' || true
+          ccache --evict-older-than 0s --trim-dir "$CCACHE_DIR" >/dev/null 2>&1 || true
+
       - uses: actions/checkout@v4
 
       - name: Fetch AOSP sources (pinned; adds sparse development checkout)
