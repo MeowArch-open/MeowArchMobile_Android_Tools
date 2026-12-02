@@ -233,6 +233,14 @@ jobs:
         working-directory: adb-standalone
         run: ./scripts/fetch-aosp.sh
 
+      # "Build adbd (the suite's peer)" below builds adbd-standalone, which
+      # reads ../aosp-adbd — a different tree, since the two projects no
+      # longer share pins. Without this the adbd configure stops at
+      # "AOSP_ROOT=.../aosp-adbd does not look like an AOSP tree".
+      - name: Fetch the adbd tree (the suite's peer)
+        working-directory: adbd-standalone
+        run: ./scripts/fetch-aosp.sh
+
       - name: Configure & build (native)
         working-directory: adb-standalone
         run: |
