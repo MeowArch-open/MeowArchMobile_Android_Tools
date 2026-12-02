@@ -957,3 +957,60 @@ jobs:
           python test_flash_x.py ./fastboot.exe > flashx.txt 2>&1
           strip_cr < flashx.txt
           strip_cr < flashx.txt | tail -1 | grep -q '0 failed'
+
+  package-windows:
+    # Google's platform-tools zip ships adb, fastboot and the two AdbWinApi
+    # DLLs in one flat archive — this assembles the same layout from the two
+    # cross builds. Both jobs already smoke-tested their exe natively on
+    # windows-latest; this is packaging only, not another test pass.
+    name: platform-tools win32 (zip)
+    needs: [build-adb-windows, build-fastboot-windows]
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: adb-meowarch-win32
+          path: adb-win32
+
+      - uses: actions/download-artifact@v4
+        with:
+          name: fastboot-meowarch-win32
+          path: fastboot-win32
+
+      - name: Assemble meowarch-platform-tools-r37.zip
+        run: |
+          set -euo pipefail
+          NAME=meowarch-platform-tools-r37
+          mkdir -p "$NAME"
+          # Both jobs stage the same two Google DLLs. The first copy wins, but
+          # a differing duplicate means the two builds pin different revisions:
+          # fail rather than silently ship one of them.
+          for f in adb-win32/* fastboot-win32/*; do
+            dst="$NAME/$(basename "$f")"
+            if [ -e "$dst" ]; then
+              cmp "$dst" "$f" || { echo "artifact mismatch: $f"; exit 1; }
+            else
+              cp "$f" "$dst"
+            fi
+          done
+          # The artifact store drops the exec bit; the exes are what users run.
+          chmod 755 "$NAME"/*.exe
+          # The official zip carries only what a user runs: no selftest, no
+          # Python test scaffolding.
+          rm -f "$NAME"/fastboot_selftest.exe "$NAME"/*.py "$NAME"/help-baseline-en.txt
+          # Platform-tools layout, both command names, and the DLLs nobody else
+          # provides.
+          test -f "$NAME/adb.exe"
+          test -f "$NAME/fastboot.exe"
+          test -f "$NAME/AdbWinApi.dll"
+          test -f "$NAME/AdbWinUsbApi.dll"
+          ls -l "$NAME"
+          zip -r "$NAME.zip" "$NAME"
+
+      - name: Upload platform-tools zip
+        uses: actions/upload-artifact@v4
+        with:
+          name: meowarch-platform-tools-r37
+          path: meowarch-platform-tools-r37.zip
+          if-no-files-found: error
