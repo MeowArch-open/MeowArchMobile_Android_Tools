@@ -1,8 +1,9 @@
 # Maintainer: MeowArchMobile
 # adb-standalone — AOSP's host adb client, built standalone.
 #
-# Runs in place next to a checkout of the AOSP tree (../aosp-adbd, shared with
-# adbd-standalone and better_fastboot). Build first:
+# Runs in place next to a checkout of the AOSP tree (../aosp-adb, adb's own
+# 26Q2 checkout; adbd-standalone and better_fastboot have their own trees).
+# Build first:
 #
 #   cmake -B build-native -G Ninja -DCMAKE_BUILD_TYPE=RelWithDebInfo \
 #         -DCMAKE_C_COMPILER=clang -DCMAKE_CXX_COMPILER=clang++

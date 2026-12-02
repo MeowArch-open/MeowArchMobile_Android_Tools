@@ -1,12 +1,13 @@
 #!/bin/bash
 # Fetch the partial AOSP checkout the fastboot standalone build compiles against.
 # ---------------------------------------------------------------------------
-# Creates ../aosp-adbd (relative to this script's better_fastboot/) with just
-# the components CMakeLists.txt references — NOT a full repo/AOSP sync. Each
-# component is a shallow-pinned checkout at the revision this build was
+# Creates ../aosp-fastboot (relative to this script's better_fastboot/) with
+# just the components CMakeLists.txt references — NOT a full repo/AOSP sync.
+# Each component is a shallow-pinned checkout at the revision this build was
 # verified against (android17-release, the 26Q2 branch cut 2026-03-25 that the
-# platform-tools 37 series is built from). Shares the tree with adbd-standalone:
-# components already present are left untouched.
+# platform-tools 37 series is built from). This is fastboot's OWN tree;
+# adbd-standalone still pins 2025-03 (../aosp-adbd), adb-standalone has
+# ../aosp-adb.
 #
 # Repos fetched (see README "Upstream" for the full table):
 #   system/core               fastboot itself, libsparse, libcutils sockets,
@@ -39,7 +40,7 @@
 set -euo pipefail
 
 HERE="$(cd "$(dirname "$0")/.." && pwd)"
-AOSP="${AOSP_ROOT_DIR:-$HERE/../aosp-adbd}"
+AOSP="${AOSP_ROOT_DIR:-$HERE/../aosp-fastboot}"
 mkdir -p "$AOSP"
 
 fetch() {  # fetch <path-in-tree> <url> <pinned-sha>

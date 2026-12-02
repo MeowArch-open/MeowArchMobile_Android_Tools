@@ -6,7 +6,12 @@
 # `adb`, but compiled from the pinned AOSP sources instead of a prebuilt.
 #
 # The AOSP tree is referenced in place (no source copying):
-#   -DAOSP_ROOT=/path/to/aosp-adbd      (default: ../aosp-adbd)
+#   -DAOSP_ROOT=/path/to/aosp-adb       (default: ../aosp-adb)
+#
+# ../aosp-adb is adb's OWN checkout (adb-standalone/scripts/fetch-aosp.sh):
+# since platform-tools 37 it follows the 26Q2/android17-release pins, so it is
+# no longer shared with adbd-standalone (2025-03 -> ../aosp-adbd) or
+# better_fastboot (26Q2, its own -> ../aosp-fastboot).
 #
 # What it does NOT build, and why:
 #   * mDNS discovery backends (openscreen + adbmdns). openscreen comes from
@@ -85,7 +90,7 @@ if(NOT CMAKE_BUILD_TYPE)
 endif()
 
 # ---------------------------------------------------------------- paths
-get_filename_component(AOSP_ROOT_DEFAULT "${CMAKE_CURRENT_SOURCE_DIR}/../aosp-adbd" ABSOLUTE)
+get_filename_component(AOSP_ROOT_DEFAULT "${CMAKE_CURRENT_SOURCE_DIR}/../aosp-adb" ABSOLUTE)
 set(AOSP_ROOT "${AOSP_ROOT_DEFAULT}" CACHE PATH "AOSP tree to pull adb/libbase/libcutils sources from")
 
 set(ADB     "${AOSP_ROOT}/packages/modules/adb")

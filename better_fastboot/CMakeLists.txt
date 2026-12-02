@@ -6,8 +6,9 @@
 # glue (this file, shims, packaging) is ours.
 #
 # The AOSP tree is referenced in place (no source copying): pass
-#   -DAOSP_ROOT=/path/to/aosp-adbd
-# Defaults to ../aosp-adbd relative to this file (shared with adbd-standalone).
+#   -DAOSP_ROOT=/path/to/aosp-fastboot
+# Defaults to ../aosp-fastboot relative to this file (its own 26Q2 tree:
+# adb-standalone and adbd-standalone pin different generations).
 #
 # Targets:
 #   fastboot       — the flashing tool (USB via usb_linux.cpp + TCP/UDP)
@@ -52,7 +53,9 @@ set(CMAKE_POSITION_INDEPENDENT_CODE ON)
 option(FASTBOOT_USE_LIBCXX "link against libc++ instead of the system libstdc++" OFF)
 option(FASTBOOT_BUILD_FS_TOOLS "also build mke2fs / make_f2fs (needed for `fastboot -w`)" ON)
 if(FASTBOOT_USE_LIBCXX)
-    add_compile_options(-stdlib=libc++)
+    # C++ only: clang also drives the C compilers here (xz-embedded's .c
+    # sources, zlib), and `cc` rejects -stdlib=libc++ outright.
+    add_compile_options($<$<COMPILE_LANGUAGE:CXX>:-stdlib=libc++>)
     add_link_options(-stdlib=libc++)
 endif()
 
@@ -61,7 +64,7 @@ if(NOT CMAKE_BUILD_TYPE)
 endif()
 
 # ---------------------------------------------------------------- paths
-get_filename_component(AOSP_ROOT_DEFAULT "${CMAKE_CURRENT_SOURCE_DIR}/../aosp-adbd" ABSOLUTE)
+get_filename_component(AOSP_ROOT_DEFAULT "${CMAKE_CURRENT_SOURCE_DIR}/../aosp-fastboot" ABSOLUTE)
 set(AOSP_ROOT "${AOSP_ROOT_DEFAULT}" CACHE PATH "AOSP tree to pull fastboot/liblp/... sources from")
 
 set(FASTBOOT "${AOSP_ROOT}/system/core/fastboot")
@@ -75,6 +78,15 @@ set(LIBLP    "${AOSP_ROOT}/system/fs/fs_mgr/liblp")
 set(LITERAL  "${AOSP_ROOT}/system/fs/fs_mgr/libstorage_literals")
 set(EXT4UTIL "${AOSP_ROOT}/system/extras/ext4_utils")
 set(AVB      "${AOSP_ROOT}/external/avb")
+# SHA backends: 2025-03 (and earlier) kept the reference implementations in
+# libavb/sha/; the android17-release tree moved them to libavb/crypto/ (the
+# same C sources soong's avb_crypto_ops_impl_crypto names). Pick whichever
+# the checkout has so one CMakeLists serves both trees.
+if(EXISTS "${AVB}/libavb/crypto/sha256_impl.c")
+    set(AVB_CRYPTO_DIR "${AVB}/libavb/crypto")
+else()
+    set(AVB_CRYPTO_DIR "${AVB}/libavb/sha")
+endif()
 set(MKBOOTIMG "${AOSP_ROOT}/system/tools/mkbootimg")
 set(GTEST    "${AOSP_ROOT}/external/googletest")
 set(FMTLIB   "${AOSP_ROOT}/external/fmtlib")
@@ -391,7 +403,7 @@ if(WIN32_BUILD)
         "${CMAKE_CURRENT_SOURCE_DIR}/shim/win_compat"   # <openssl/sha.h> shim
         ${AVB}                                          # <libavb/avb_sha.h>
         ${AVB}/libavb
-        ${AVB}/libavb/sha
+        ${AVB_CRYPTO_DIR}
     )
     target_compile_definitions(lp_static PUBLIC AVB_COMPILATION)
     target_link_libraries(lp_static PUBLIC base_static log_static sparse_static)
@@ -480,7 +492,7 @@ target_link_libraries(fastboot_glue PUBLIC
 if(WIN32_BUILD)
     target_include_directories(fastboot_glue PUBLIC
         "${CMAKE_CURRENT_SOURCE_DIR}/shim/win_compat"
-        ${AVB} ${AVB}/libavb ${AVB}/libavb/sha)
+        ${AVB} ${AVB}/libavb ${AVB_CRYPTO_DIR})
     target_compile_definitions(fastboot_glue PUBLIC AVB_COMPILATION)
     target_link_libraries(fastboot_glue PUBLIC avb_sha_win)
 else()
@@ -538,15 +550,18 @@ if(WIN32_BUILD)
     endif()
     # libavb's SHA256 impl backs the <openssl/sha.h> shim (sha256_impl.c +
     # avb_sysdeps_posix.c for avb_memcpy/avb_memset are dependency-free C;
-    # the same files soong builds into libavb).
+    # the same files soong builds into libavb). In the 26Q2 layout the impl
+    # includes "avb_crypto_ops_impl.h" from its own directory, so
+    # AVB_CRYPTO_DIR must be on the include path or avb_sha.h cannot even be
+    # parsed by the shim's users (lp_static, fastboot_glue).
     add_library(avb_sha_win STATIC
-        ${AVB}/libavb/sha/sha256_impl.c
+        ${AVB_CRYPTO_DIR}/sha256_impl.c
         ${AVB}/libavb/avb_sysdeps_posix.c
     )
     target_include_directories(avb_sha_win PUBLIC
         "${CMAKE_CURRENT_SOURCE_DIR}/shim/win_compat"   # <openssl/sha.h> shim
-        ${AVB} ${AVB}/libavb ${AVB}/libavb/sha)
-    target_compile_definitions(avb_sha_win PRIVATE AVB_COMPILATION)
+        ${AVB} ${AVB}/libavb ${AVB_CRYPTO_DIR})
+    target_compile_definitions(avb_sha_win PUBLIC AVB_COMPILATION)
 endif()
 target_compile_definitions(fastboot_static PUBLIC
     ANDROID_BASE_UNIQUE_FD_DISABLE_IMPLICIT_CONVERSION

@@ -2,8 +2,10 @@
 # test-adb.sh — end-to-end smoke tests for the standalone adb client.
 # ---------------------------------------------------------------------------
 # Runs the built binary against the adbd binary from adbd-standalone (same
-# repo, same AOSP snapshot) over TCP, so every check exercises the real
-# protocol: connect, shell v2, sync push/pull, forwarding, server-status.
+# repo; since platform-tools 37 adb follows the 26Q2 pins while adbd stays on
+# 2025-03, but the wire protocol is unchanged) over TCP, so every check
+# exercises the real protocol: connect, shell v2, sync push/pull, forwarding,
+# server-status.
 #
 # Usage: bash scripts/test-adb.sh [adb-binary] [adbd-binary]
 # Both default to the build-native/ trees of adb-standalone / adbd-standalone.

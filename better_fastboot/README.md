@@ -9,7 +9,9 @@ platform-tools ships — including the official Linux USB backend
 in bootloader/fastbootd mode out of the box.
 
 Companion to [../adbd-standalone](../adbd-standalone) (the device-side
-daemon); shares the same partial AOSP checkout in `../aosp-adbd`.
+daemon). It builds from its own partial AOSP checkout in `../aosp-fastboot`
+(android17-release pins); adbd-standalone deliberately stays on its 2025-03
+tree, so the two no longer share one checkout.
 
 On top of upstream behavior this build adds four UX features (all
 opt-out-able, all no-ops on a non-tty so piped output stays byte-identical):
@@ -102,7 +104,7 @@ dist — the package installs them side by side (see PKGBUILD for the
                           (AOSP sources are clang-built in soong; clang builds
                           use neither)
     scripts/fetch-aosp.sh fetches the partial AOSP checkout (pinned SHAs)
-                          into ../aosp-adbd (shared with adbd-standalone)
+                          into ../aosp-fastboot
     scripts/gen-help-entries.py
                           regenerates src/fb_i18n_en_generated.h from the
                           AOSP tree's fastboot.cpp (run after bumping SHAs)
@@ -137,8 +139,8 @@ dist — the package installs them side by side (see PKGBUILD for the
 
 ## Upstream
 
-Sources compile **in place** from the partial AOSP checkout (`../aosp-adbd`).
-Pinned revisions (android17-release, the 26Q2 branch cut 2026-03-25 that the
+Sources compile **in place** from the partial AOSP checkout
+(`../aosp-fastboot`). Pinned revisions (android17-release, the 26Q2 branch cut 2026-03-25 that the
 platform-tools 37 series is built from):
 
 | component                                   | commit                                     | license    |
@@ -177,7 +179,7 @@ snapshot; override with `-DPLATFORM_TOOLS_VERSION=...`).
 
 ## Build
 
-    ./scripts/fetch-aosp.sh                                          # once: ../aosp-adbd
+    ./scripts/fetch-aosp.sh                                          # once: ../aosp-fastboot
     cmake -B build-native -G Ninja -DCMAKE_C_COMPILER=clang -DCMAKE_CXX_COMPILER=clang++
     cmake --build build-native -j$(nproc)
     ./build-native/fastboot_selftest                                 # unit checks (no device)

@@ -1,9 +1,11 @@
 #!/bin/bash
 # Fetch the partial AOSP checkout adb-standalone compiles against.
 # ---------------------------------------------------------------------------
-# Creates ../aosp-adbd (shared with adbd-standalone and better_fastboot) with
-# the components the host adb client needs. Components already present are
-# left untouched, so the three projects can share one tree.
+# Creates ../aosp-adb with the components the host adb client needs. This is
+# adb-standalone's OWN tree: since platform-tools 37 its pins are the
+# 26Q2/android17-release ones, while adbd-standalone deliberately stays on the
+# 2025-03 pins (../aosp-adbd). better_fastboot has ../aosp-fastboot.
+# Override with AOSP_ROOT_DIR=<dir>.
 #
 # Repos fetched here (see README "Upstream" for the pinned SHAs):
 #   packages/modules/adb     the client itself + crypto/tls/pairing
@@ -35,7 +37,7 @@
 set -euo pipefail
 
 HERE="$(cd "$(dirname "$0")/.." && pwd)"
-AOSP="${AOSP_ROOT_DIR:-$HERE/../aosp-adbd}"
+AOSP="${AOSP_ROOT_DIR:-$HERE/../aosp-adb}"
 mkdir -p "$AOSP"
 
 fetch() {  # fetch <path-in-tree> <url> <pinned-sha>

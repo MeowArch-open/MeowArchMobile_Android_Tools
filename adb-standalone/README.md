@@ -137,8 +137,11 @@ one.
 
 ## Upstream
 
-Sources compile **in place** from the partial AOSP checkout (`../aosp-adbd`,
-shared with the other two projects). Pinned revisions:
+Sources compile **in place** from the partial AOSP checkout (`../aosp-adb`).
+It is adb's own tree: since platform-tools 37 it follows the 26Q2 /
+android17-release pins, while adbd-standalone stays on the 2025-03 tree
+(`../aosp-adbd`) and better_fastboot has `../aosp-fastboot`. Pinned
+revisions:
 
 | component                        | commit                                     | license    |
 |----------------------------------|--------------------------------------------|------------|
@@ -174,7 +177,7 @@ unconditionally so one checkout serves both builds and the two cannot drift.
 ## Build
 
     cd adb-standalone
-    ./scripts/fetch-aosp.sh                        # once; shares ../aosp-adbd
+    ./scripts/fetch-aosp.sh                        # once; creates ../aosp-adb
     cmake -B build-native -G Ninja -DCMAKE_BUILD_TYPE=RelWithDebInfo \
           -DCMAKE_C_COMPILER=clang -DCMAKE_CXX_COMPILER=clang++
     cmake --build build-native -j$(nproc)

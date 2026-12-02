@@ -12,8 +12,11 @@ better_fastboot/dist-win32/
 *.pkg.tar.zst
 *.pkg.tar.xz
 
-# The AOSP tree is a partial checkout fetched separately (see README).
+# The AOSP trees are partial checkouts fetched separately (see README);
+# one per project since platform-tools 37 stopped sharing a single tree.
+/aosp-adb/
 /aosp-adbd/
+/aosp-fastboot/
 
 # Editors / OS
 .vscode/
