@@ -1,8 +1,7 @@
 diff --git a/fastboot/fastboot.cpp b/fastboot/fastboot.cpp
-index 1c52da2..b69a776 100644
 --- a/fastboot/fastboot.cpp
 +++ b/fastboot/fastboot.cpp
-@@ -78,6 +78,9 @@
+@@ -79,6 +79,9 @@
  #include "storage.h"
  #include "task.h"
  #include "tcp.h"
@@ -12,7 +11,7 @@ index 1c52da2..b69a776 100644
  #include "transport.h"
  #include "udp.h"
  #include "usb.h"
-@@ -196,7 +199,7 @@ std::string find_item(const std::string& item) {
+@@ -197,7 +200,7 @@
          }
      }
  
@@ -21,7 +20,7 @@ index 1c52da2..b69a776 100644
      return "";
  }
  
-@@ -206,26 +209,40 @@ static void Status(const std::string& message) {
+@@ -207,28 +210,42 @@
      if (!message.empty()) {
          static constexpr char kStatusFormat[] = "%-50s ";
          fprintf(stderr, kStatusFormat, message.c_str());
@@ -33,14 +32,16 @@ index 1c52da2..b69a776 100644
      last_start_time = now();
  }
  
- static void Epilog(int status) {
+ static void Epilog(IFastBootDriver* fb, int status, bool crash_on_error) {
 +    // MeowArchMobile: erase any live progress bar before printing the result.
 +    fbprogress::Finish();
      if (status) {
 -        fprintf(stderr, "FAILED (%s)\n", fb->Error().c_str());
 +        fprintf(stderr, "%s (%s)\n", fbcolor::Paint(fbcolor::C::Red, _(fbi18n::kFailed)).c_str(),
 +                fb->Error().c_str());
-         die("Command failed");
+         if (crash_on_error) {
+             die("Command failed");
+         }
      } else {
          double split = now();
 -        fprintf(stderr, "OKAY [%7.3fs]\n", (split - last_start_time));
@@ -65,7 +66,7 @@ index 1c52da2..b69a776 100644
  }
  
  bool ReadFileToVector(const std::string& file, std::vector<char>* out) {
-@@ -381,7 +398,8 @@ static std::unique_ptr<Transport> open_device(const char* local_serial, bool wai
+@@ -388,7 +405,8 @@
  
          if (announce) {
              announce = false;
@@ -75,7 +76,7 @@ index 1c52da2..b69a776 100644
          }
          std::this_thread::sleep_for(std::chrono::seconds(1));
      }
-@@ -444,7 +462,7 @@ static std::unique_ptr<Transport> open_device() {
+@@ -451,7 +469,7 @@
  
          if (announce) {
              announce = false;
@@ -84,7 +85,7 @@ index 1c52da2..b69a776 100644
          }
          std::this_thread::sleep_for(std::chrono::seconds(1));
      }
-@@ -527,7 +545,7 @@ static void list_devices() {
+@@ -534,7 +552,7 @@
  }
  
  void syntax_error(const char* fmt, ...) {
@@ -93,7 +94,7 @@ index 1c52da2..b69a776 100644
  
      va_list ap;
      va_start(ap, fmt);
-@@ -538,121 +556,7 @@ void syntax_error(const char* fmt, ...) {
+@@ -545,121 +563,7 @@
      exit(1);
  }
  
@@ -216,7 +217,7 @@ index 1c52da2..b69a776 100644
  
  static std::vector<char> LoadBootableImage(const std::string& kernel, const std::string& ramdisk,
                                             const std::string& second_stage) {
-@@ -1994,14 +1898,14 @@ static void do_flashall(FlashingPlan* fp) {
+@@ -1979,7 +1883,7 @@
  }
  
  static std::string next_arg(std::vector<std::string>* args) {
@@ -225,15 +226,16 @@ index 1c52da2..b69a776 100644
      std::string result = args->front();
      args->erase(args->begin());
      return result;
- }
+@@ -1987,7 +1891,7 @@
  
- static void do_oem_command(const std::string& cmd, std::vector<std::string>* args) {
+ static void do_oem_command(IFastBootDriver* fb, const std::string& cmd,
+                            std::vector<std::string>* args) {
 -    if (args->empty()) syntax_error("empty oem command");
 +    if (args->empty()) syntax_error(_(fbi18n::kEmptyOemCommand));
  
      std::string command(cmd);
      while (!args->empty()) {
-@@ -2233,6 +2137,7 @@ static void FastbootAborter(const char* message) {
+@@ -2219,6 +2123,7 @@
  }
  
  int FastBootTool::Main(int argc, char* argv[]) {
@@ -241,7 +243,7 @@ index 1c52da2..b69a776 100644
      android::base::InitLogging(argv, FastbootLogger, FastbootAborter);
      std::unique_ptr<FlashingPlan> fp = std::make_unique<FlashingPlan>();
  
-@@ -2272,6 +2177,12 @@ int FastBootTool::Main(int argc, char* argv[]) {
+@@ -2258,6 +2163,12 @@
                                        {"unbuffered", no_argument, 0, 0},
                                        {"verbose", no_argument, 0, 'v'},
                                        {"version", no_argument, 0, 0},
@@ -254,7 +256,7 @@ index 1c52da2..b69a776 100644
                                        {0, 0, 0, 0}};
  
      serial = getenv("FASTBOOT_DEVICE");
-@@ -2335,8 +2246,11 @@ int FastBootTool::Main(int argc, char* argv[]) {
+@@ -2321,8 +2232,11 @@
                          android::build::GetBuildNumber().c_str());
                  fprintf(stdout, "Installed as %s\n", android::base::GetExecutablePath().c_str());
                  return 0;
@@ -267,7 +269,7 @@ index 1c52da2..b69a776 100644
              }
          } else {
              switch (c) {
-@@ -2364,6 +2278,7 @@ int FastBootTool::Main(int argc, char* argv[]) {
+@@ -2350,6 +2264,7 @@
                      fp->wants_wipe = true;
                      break;
                  case '?':
@@ -275,7 +277,7 @@ index 1c52da2..b69a776 100644
                      return 1;
                  default:
                      abort();
-@@ -2374,7 +2289,7 @@ int FastBootTool::Main(int argc, char* argv[]) {
+@@ -2360,7 +2275,7 @@
      argc -= optind;
      argv += optind;
  
@@ -284,7 +286,7 @@ index 1c52da2..b69a776 100644
  
      if (argc > 0 && !strcmp(*argv, "devices")) {
          list_devices();
-@@ -2397,6 +2312,13 @@ int FastBootTool::Main(int argc, char* argv[]) {
+@@ -2383,6 +2298,13 @@
          return show_help();
      }
  
@@ -298,15 +300,15 @@ index 1c52da2..b69a776 100644
      std::unique_ptr<Transport> transport = open_device();
      if (!transport) {
          return 1;
-@@ -2406,6 +2328,7 @@ int FastBootTool::Main(int argc, char* argv[]) {
-             .epilog = Epilog,
+@@ -2393,6 +2315,7 @@
+                             bool crash_on_error) { Epilog(fp->fb, status, crash_on_error); },
              .info = InfoMessage,
              .text = TextMessage,
 +            .progress = [](uint64_t cur, uint64_t total) { fbprogress::Update(cur, total); },
      };
  
      fastboot::FastBootDriver fastboot_driver(std::move(transport), driver_callbacks, false);
-@@ -2491,7 +2414,7 @@ int FastBootTool::Main(int argc, char* argv[]) {
+@@ -2478,7 +2401,7 @@
              } else if (!fp->skip_reboot) {
                  tasks.emplace_back(std::make_unique<RebootTask>(fp.get()));
              }
@@ -315,7 +317,7 @@ index 1c52da2..b69a776 100644
          } else if (command == FB_CMD_REBOOT_BOOTLOADER) {
              tasks.emplace_back(std::make_unique<RebootTask>(fp.get(), "bootloader"));
          } else if (command == FB_CMD_REBOOT_RECOVERY) {
-@@ -2521,6 +2444,30 @@ int FastBootTool::Main(int argc, char* argv[]) {
+@@ -2508,6 +2431,30 @@
  
              FlashTask task(fp->slot_override, pname, fname, is_vbmeta_partition(pname), fp.get());
              task.Run();
@@ -346,8 +348,8 @@ index 1c52da2..b69a776 100644
          } else if (command == "flash:raw") {
              std::string partition = next_arg(&args);
              std::string kernel = next_arg(&args);
-@@ -2577,13 +2524,13 @@ int FastBootTool::Main(int argc, char* argv[]) {
-             do_oem_command(FB_CMD_OEM, &args);
+@@ -2564,13 +2511,13 @@
+             do_oem_command(fp->fb, FB_CMD_OEM, &args);
          } else if (command == "flashing") {
              if (args.empty()) {
 -                syntax_error("missing 'flashing' command");
@@ -355,14 +357,14 @@ index 1c52da2..b69a776 100644
              } else if (args.size() == 1 &&
                         (args[0] == "unlock" || args[0] == "lock" || args[0] == "unlock_critical" ||
                          args[0] == "lock_critical" || args[0] == "get_unlock_ability")) {
-                 do_oem_command("flashing", &args);
+                 do_oem_command(fp->fb, "flashing", &args);
              } else {
 -                syntax_error("unknown 'flashing' command %s", args[0].c_str());
 +                syntax_error(_(fbi18n::kUnknownFlashingCommand), args[0].c_str());
              }
          } else if (command == FB_CMD_CREATE_PARTITION) {
              std::string partition = next_arg(&args);
-@@ -2599,7 +2546,7 @@ int FastBootTool::Main(int argc, char* argv[]) {
+@@ -2586,7 +2533,7 @@
                      std::make_unique<ResizeTask>(fp.get(), partition, size, fp->slot_override);
              resize_task->Run();
          } else if (command == "gsi") {
@@ -371,7 +373,7 @@ index 1c52da2..b69a776 100644
              std::string cmd("gsi");
              while (!args.empty()) {
                  cmd += ":" + next_arg(&args);
-@@ -2619,7 +2566,7 @@ int FastBootTool::Main(int argc, char* argv[]) {
+@@ -2606,7 +2553,7 @@
                  arg = next_arg(&args);
              }
              if (!arg.empty() && (arg != "cancel" && arg != "merge")) {
@@ -380,7 +382,7 @@ index 1c52da2..b69a776 100644
              }
              fb->SnapshotUpdateCommand(arg);
          } else if (command == FB_CMD_FETCH) {
-@@ -2627,7 +2574,7 @@ int FastBootTool::Main(int argc, char* argv[]) {
+@@ -2614,7 +2561,7 @@
              std::string outfile = next_arg(&args);
              do_fetch(partition, fp->slot_override, outfile, fp->fb);
          } else {
@@ -389,7 +391,7 @@ index 1c52da2..b69a776 100644
          }
      }
  
-@@ -2649,7 +2596,7 @@ int FastBootTool::Main(int argc, char* argv[]) {
+@@ -2636,7 +2583,7 @@
      for (auto& task : tasks) {
          task->Run();
      }
@@ -398,7 +400,7 @@ index 1c52da2..b69a776 100644
  
      return 0;
  }
-@@ -2691,7 +2638,7 @@ unsigned FastBootTool::ParseFsOption(const char* arg) {
+@@ -2678,7 +2625,7 @@
          else if (options[i] == "compress")
              fsOptions |= (1 << FS_OPT_COMPRESS);
          else
@@ -407,8 +409,8 @@ index 1c52da2..b69a776 100644
      }
      return fsOptions;
  }
+
 diff --git a/fastboot/fastboot_driver.cpp b/fastboot/fastboot_driver.cpp
-index e5ef66b..3db5296 100644
 --- a/fastboot/fastboot_driver.cpp
 +++ b/fastboot/fastboot_driver.cpp
 @@ -50,6 +50,7 @@
@@ -419,16 +421,16 @@ index e5ef66b..3db5296 100644
  #include "transport.h"
  
  using android::base::StringPrintf;
-@@ -62,6 +63,7 @@ FastBootDriver::FastBootDriver(std::unique_ptr<Transport> transport,
-                                DriverCallbacks driver_callbacks,
-                                bool no_checks)
+@@ -61,6 +62,7 @@
+ FastBootDriver::FastBootDriver(std::unique_ptr<Transport> transport,
+                                DriverCallbacks driver_callbacks, bool no_checks)
      : transport_(std::move(transport)),
 +      progress_(std::move(driver_callbacks.progress)),
        prolog_(std::move(driver_callbacks.prolog)),
        epilog_(std::move(driver_callbacks.epilog)),
        info_(std::move(driver_callbacks.info)),
-@@ -72,30 +74,33 @@ FastBootDriver::~FastBootDriver() {
- }
+@@ -70,30 +72,33 @@
+ FastBootDriver::~FastBootDriver() {}
  
  RetCode FastBootDriver::Boot(std::string* response, std::vector<std::string>* info) {
 -    return RawCommand(FB_CMD_BOOT, "Booting", response, info);
@@ -467,7 +469,7 @@ index e5ef66b..3db5296 100644
  }
  
  RetCode FastBootDriver::GetVar(const std::string& key, std::string* val,
-@@ -109,28 +114,29 @@ RetCode FastBootDriver::GetVarAll(std::vector<std::string>* response) {
+@@ -107,28 +112,29 @@
  }
  
  RetCode FastBootDriver::Reboot(std::string* response, std::vector<std::string>* info) {
@@ -502,17 +504,17 @@ index e5ef66b..3db5296 100644
 +    prolog_(fbglue::Prolog(fbi18n::kSnapshot, command.c_str()));
      std::string raw = FB_CMD_SNAPSHOT_UPDATE ":" + command;
      auto result = RawCommand(raw, response, info);
-     epilog_(result);
-@@ -188,7 +194,7 @@ RetCode FastBootDriver::Partitions(std::vector<std::tuple<std::string, uint64_t>
+     epilog_(result, crash_on_error_);
+@@ -177,7 +183,7 @@
  RetCode FastBootDriver::Download(const std::string& name, android::base::borrowed_fd fd,
                                   size_t size, std::string* response,
                                   std::vector<std::string>* info) {
 -    prolog_(StringPrintf("Sending '%s' (%zu KB)", name.c_str(), size / 1024));
 +    prolog_(fbglue::Prolog(fbi18n::kSending, name.c_str(), size / 1024));
      auto result = Download(fd, size, response, info);
-     epilog_(result);
+     epilog_(result, crash_on_error_);
      return result;
-@@ -208,6 +214,10 @@ RetCode FastBootDriver::Download(android::base::borrowed_fd fd, size_t size, std
+@@ -197,6 +203,10 @@
          return ret;
      }
  
@@ -523,16 +525,16 @@ index e5ef66b..3db5296 100644
      // Write the buffer
      if ((ret = SendBuffer(fd, size))) {
          return ret;
-@@ -219,7 +229,7 @@ RetCode FastBootDriver::Download(android::base::borrowed_fd fd, size_t size, std
+@@ -208,7 +218,7 @@
  
  RetCode FastBootDriver::Download(const std::string& name, const std::vector<char>& buf,
                                   std::string* response, std::vector<std::string>* info) {
 -    prolog_(StringPrintf("Sending '%s' (%zu KB)", name.c_str(), buf.size() / 1024));
 +    prolog_(fbglue::Prolog(fbi18n::kSending, name.c_str(), buf.size() / 1024));
      auto result = Download(buf, response, info);
-     epilog_(result);
+     epilog_(result, crash_on_error_);
      return result;
-@@ -238,6 +248,10 @@ RetCode FastBootDriver::Download(const std::vector<char>& buf, std::string* resp
+@@ -227,6 +237,10 @@
          return ret;
      }
  
@@ -543,7 +545,7 @@ index e5ef66b..3db5296 100644
      // Write the buffer
      if ((ret = SendBuffer(buf))) {
          return ret;
-@@ -250,8 +264,8 @@ RetCode FastBootDriver::Download(const std::vector<char>& buf, std::string* resp
+@@ -239,8 +253,8 @@
  RetCode FastBootDriver::Download(const std::string& partition, struct sparse_file* s, uint32_t size,
                                   size_t current, size_t total, bool use_crc, std::string* response,
                                   std::vector<std::string>* info) {
@@ -552,9 +554,9 @@ index e5ef66b..3db5296 100644
 +    prolog_(fbglue::Prolog(fbi18n::kSendingSparse, partition.c_str(), current, total,
 +                             size / 1024));
      auto result = Download(s, use_crc, response, info);
-     epilog_(result);
+     epilog_(result, crash_on_error_);
      return result;
-@@ -272,6 +286,10 @@ RetCode FastBootDriver::Download(sparse_file* s, bool use_crc, std::string* resp
+@@ -261,6 +275,10 @@
          return ret;
      }
  
@@ -565,16 +567,16 @@ index e5ef66b..3db5296 100644
      struct SparseCBPrivate {
          FastBootDriver* self;
          std::vector<char> tpbuf;
-@@ -299,7 +317,7 @@ RetCode FastBootDriver::Download(sparse_file* s, bool use_crc, std::string* resp
+@@ -288,7 +306,7 @@
  
  RetCode FastBootDriver::Upload(const std::string& outfile, std::string* response,
                                 std::vector<std::string>* info) {
 -    prolog_("Uploading '" + outfile + "'");
 +    prolog_(fbglue::Prolog(fbi18n::kUploading, outfile.c_str()));
      auto result = UploadInner(outfile, response, info);
-     epilog_(result);
+     epilog_(result, crash_on_error_);
      return result;
-@@ -328,6 +346,9 @@ RetCode FastBootDriver::RunAndReadBuffer(
+@@ -317,6 +335,9 @@
      const uint64_t buf_size = std::min<uint64_t>(total_size, 1_MiB);
      std::vector<char> data(buf_size);
      uint64_t current_offset = 0;
@@ -584,7 +586,7 @@ index e5ef66b..3db5296 100644
      while (current_offset < total_size) {
          uint64_t remaining = total_size - current_offset;
          uint64_t chunk_size = std::min(buf_size, remaining);
-@@ -338,6 +359,8 @@ RetCode FastBootDriver::RunAndReadBuffer(
+@@ -327,6 +348,8 @@
              return ret;
          }
          current_offset += chunk_size;
@@ -593,17 +595,16 @@ index e5ef66b..3db5296 100644
      }
      return HandleResponse(response, info);
  }
-@@ -366,8 +389,7 @@ RetCode FastBootDriver::UploadInner(const std::string& outfile, std::string* res
- RetCode FastBootDriver::FetchToFd(const std::string& partition, android::base::borrowed_fd fd,
-                                   int64_t offset, int64_t size, std::string* response,
-                                   std::vector<std::string>* info) {
+@@ -374,8 +397,6 @@
+                               const std::function<RetCode(const char*, uint64_t)>& write_fn,
+                               int64_t offset, int64_t size, std::string* response,
+                               std::vector<std::string>* info) {
 -    prolog_(android::base::StringPrintf("Fetching %s (offset=%" PRIx64 ", size=%" PRIx64 ")",
 -                                        partition.c_str(), offset, size));
-+    prolog_(fbglue::Prolog(fbi18n::kFetching, partition.c_str(), offset, size));
      std::string cmd = FB_CMD_FETCH ":" + partition;
      if (offset >= 0) {
          cmd += android::base::StringPrintf(":0x%08" PRIx64, offset);
-@@ -535,6 +557,9 @@ RetCode FastBootDriver::SendBuffer(android::base::borrowed_fd fd, size_t size) {
+@@ -537,6 +558,9 @@
      uint32_t remaining = size;
      RetCode ret;
  
@@ -613,7 +614,7 @@ index e5ef66b..3db5296 100644
      while (remaining) {
          // Memory map the file
          size_t len = std::min(remaining, MAX_MAP_SIZE);
-@@ -565,16 +590,33 @@ RetCode FastBootDriver::SendBuffer(const void* buf, size_t size) {
+@@ -567,16 +591,33 @@
      if (!size) {
          return BAD_ARG;
      }
@@ -637,7 +638,8 @@ index e5ef66b..3db5296 100644
 +    while (left) {
 +        size_t chunk = std::min(left, PROGRESS_CHUNK_SIZE);
 +        ssize_t tmp = transport_->Write(cursor, chunk);
-+
+ 
+-        return IO_ERROR;
 +        if (tmp < 0) {
 +            error_ = ErrnoStr("Write to device failed in SendBuffer()");
 +            return IO_ERROR;
@@ -645,8 +647,7 @@ index e5ef66b..3db5296 100644
 +            error_ = android::base::StringPrintf("Failed to write all %zu bytes", chunk);
 +            return IO_ERROR;
 +        }
- 
--        return IO_ERROR;
++
 +        cursor += chunk;
 +        left -= chunk;
 +
@@ -655,8 +656,8 @@ index e5ef66b..3db5296 100644
      }
  
      return SUCCESS;
+
 diff --git a/fastboot/fastboot_driver.h b/fastboot/fastboot_driver.h
-index 49cebd9..7b7aead 100644
 --- a/fastboot/fastboot_driver.h
 +++ b/fastboot/fastboot_driver.h
 @@ -26,6 +26,7 @@
@@ -667,8 +668,8 @@ index 49cebd9..7b7aead 100644
  #include <cstdlib>
  #include <functional>
  #include <limits>
-@@ -51,6 +52,9 @@ struct DriverCallbacks {
-     std::function<void(int)> epilog = [](int) {};
+@@ -51,6 +52,9 @@
+     std::function<void(int, bool)> epilog = [](int, bool) {};
      std::function<void(const std::string&)> info = [](const std::string&) {};
      std::function<void(const std::string&)> text = [](const std::string&) {};
 +    // MeowArchMobile: called as bytes move during download/upload/fetch so
@@ -677,7 +678,7 @@ index 49cebd9..7b7aead 100644
  };
  
  class FastBootDriver : public IFastBootDriver {
-@@ -157,6 +161,10 @@ class FastBootDriver : public IFastBootDriver {
+@@ -165,6 +169,10 @@
      int SparseWriteCallback(std::vector<char>& tpbuf, const char* data, size_t len);
  
      std::string error_;
@@ -686,10 +687,10 @@ index 49cebd9..7b7aead 100644
 +    uint64_t xfer_done_ = 0;
 +    std::function<void(uint64_t, uint64_t)> progress_;
      std::function<void(const std::string&)> prolog_;
-     std::function<void(int)> epilog_;
+     std::function<void(int, bool)> epilog_;
      std::function<void(const std::string&)> info_;
+
 diff --git a/fastboot/util.cpp b/fastboot/util.cpp
-index 5966aea..5497f19 100644
 --- a/fastboot/util.cpp
 +++ b/fastboot/util.cpp
 @@ -28,6 +28,7 @@
@@ -698,9 +699,9 @@ index 5966aea..5497f19 100644
  #include <stdio.h>
 +#include <string>
  #include <stdlib.h>
- #include <string.h>
  #include <sys/stat.h>
-@@ -38,10 +39,19 @@
+ #include <time.h>
+@@ -39,10 +40,19 @@
  
  #include "util.h"
  
@@ -720,7 +721,7 @@ index 5966aea..5497f19 100644
  double now() {
      struct timespec ts;
      clock_gettime(CLOCK_MONOTONIC, &ts);
-@@ -51,7 +61,7 @@ double now() {
+@@ -52,7 +62,7 @@
  void die(const char* fmt, ...) {
      va_list ap;
      va_start(ap, fmt);
@@ -729,7 +730,7 @@ index 5966aea..5497f19 100644
      vfprintf(stderr, fmt, ap);
      fprintf(stderr, "\n");
      va_end(ap);
-@@ -72,7 +82,7 @@ void verbose(const char* fmt, ...) {
+@@ -73,7 +83,7 @@
      if (*fmt != '\n') {
          va_list ap;
          va_start(ap, fmt);
@@ -738,3 +739,4 @@ index 5966aea..5497f19 100644
          vfprintf(stderr, fmt, ap);
          va_end(ap);
      }
+

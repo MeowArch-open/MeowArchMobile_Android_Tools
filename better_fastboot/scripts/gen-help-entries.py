@@ -17,7 +17,10 @@ import sys
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.abspath(os.path.join(HERE, "..", ".."))
-AOSP = os.path.join(ROOT, "aosp-adbd")
+# fastboot's own tree (../aosp-fastboot); the pre-37 layout shared ../aosp-adbd.
+AOSP = (os.path.join(ROOT, "aosp-fastboot")
+        if os.path.isdir(os.path.join(ROOT, "aosp-fastboot"))
+        else os.path.join(ROOT, "aosp-adbd"))
 FB_CPP = os.path.join(AOSP, "system/core/fastboot/fastboot.cpp")
 OUT = os.path.join(HERE, "..", "src", "fb_i18n_en_generated.h")
 

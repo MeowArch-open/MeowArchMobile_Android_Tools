@@ -9,7 +9,9 @@ platform-tools ships — including the official Linux USB backend
 in bootloader/fastbootd mode out of the box.
 
 Companion to [../adbd-standalone](../adbd-standalone) (the device-side
-daemon); shares the same partial AOSP checkout in `../aosp-adbd`.
+daemon). It builds from its own partial AOSP checkout in `../aosp-fastboot`
+(android17-release pins); adbd-standalone deliberately stays on its 2025-03
+tree, so the two no longer share one checkout.
 
 On top of upstream behavior this build adds four UX features (all
 opt-out-able, all no-ops on a non-tty so piped output stays byte-identical):
@@ -48,13 +50,20 @@ dist — the package installs them side by side (see PKGBUILD for the
     CMakeLists.txt        builds fastboot from the AOSP tree in place
     cmake/fs_tools.cmake  Android-forked mke2fs / make_f2fs (mirrors their
                           Android.bp host modules; the forks carry checked-in
-                          Android config headers, no autotools needed)
+                          Android config headers, no autotools needed).
+                          android17-release additions: libext2fs getenv.c
+                          (ext2fs_safe_getenv, Source Date Epoch) and orphan.c
+                          (ext2fs_create_orphan_file); misc/create_inode.c now
+                          calls __populate_fs_from_tar, so its stub branch in
+                          create_inode_libarchive.c is compiled with upstream's
+                          CONFIG_DIABLE_LIBARCHIVE (keeps libarchive out)
     patches/              applied to the AOSP tree with `patch -N` (idempotent):
-      0001  fastboot_driver_interface.h: include <cstdint> explicitly
+      0001  fastboot_driver_interface.h: include <cstdint> and <cstring>
+            explicitly (memcpy)
       0002  super_flash_helper.cpp: include <climits> explicitly (UINT_MAX)
-            (both: the pinned 2025-03 snapshot relies on transitive includes
-            that modern stdlib headers no longer leak; soong would break the
-            same way today)
+            (both: the pinned snapshot relies on transitive includes that
+            modern stdlib headers no longer leak; soong would break the same
+            way today)
       0003  UX integration: one-line hooks into fastboot.cpp /
             fastboot_driver.{h,cpp} / util.cpp calling the glue library in
             src/ — progress callback in the driver's transfer loops,
@@ -95,7 +104,7 @@ dist — the package installs them side by side (see PKGBUILD for the
                           (AOSP sources are clang-built in soong; clang builds
                           use neither)
     scripts/fetch-aosp.sh fetches the partial AOSP checkout (pinned SHAs)
-                          into ../aosp-adbd (shared with adbd-standalone)
+                          into ../aosp-fastboot
     scripts/gen-help-entries.py
                           regenerates src/fb_i18n_en_generated.h from the
                           AOSP tree's fastboot.cpp (run after bumping SHAs)
@@ -130,26 +139,27 @@ dist — the package installs them side by side (see PKGBUILD for the
 
 ## Upstream
 
-Sources compile **in place** from the partial AOSP checkout (`../aosp-adbd`).
-Pinned revisions (2025-03 AOSP main — main froze 2025-03-27, so these tips
-are the snapshot):
+Sources compile **in place** from the partial AOSP checkout
+(`../aosp-fastboot`). Pinned revisions (android17-release, the 26Q2 branch cut 2026-03-25 that the
+platform-tools 37 series is built from):
 
 | component                                   | commit                                     | license    |
 |---------------------------------------------|--------------------------------------------|------------|
-| system/core (fastboot, libsparse, libcutils sockets, diagnose_usb, fs_mgr/liblp, libstorage_literals) | `a3b721a32242006b59cb12bd62c9133632af3a2d` | Apache-2.0 (fastboot: BSD-3) |
-| system/libbase                              | `6d19b5c690fa4220c10e42c2326150bbd4d4b7bb` | Apache-2.0 |
-| system/logging (liblog)                     | `bcac7c30d88a3773a7c0bc9f5617a23a886331fd` | Apache-2.0 |
-| system/libziparchive                        | `3861cb86976b51f61193255f61b7bcf99c5f2918` | Apache-2.0 |
-| system/extras (ext4_utils, mke2fs.conf)     | `fc2494a2abd7ab21774d03deb09c1362bbb0bba8` | Apache-2.0 |
-| system/tools/mkbootimg (bootimg.h headers)  | `d2bb0af5ba6d3198a3e99529c97eda1be0b5a093` | Apache-2.0 |
-| external/avb (libavb headers)               | `761178607206f4cb2af79ed9eec52d8cbd814adb` | BSD-3 (AVB authors) |
-| external/e2fsprogs (mke2fs fork)            | `ef148046cf58dc1009da35ed9edb7a7425e19f39` | GPL-2.0 / LGPL-2.1 |
-| external/f2fs-tools (make_f2fs fork)        | `d34dcc887617535a0001ea389a2bb8058f41ea05` | GPL-2.0 / LGPL-2.1 |
-| external/fmtlib (built into libbase)        | `97ceae9d27415d6444f3e24f491da8ed6902ecfa` | MIT (fmt)          |
-| external/googletest (gtest_prod.h only)     | `cbeab5d01811d23ea488efc07f2c31f7c53024e2` | BSD-3              |
-| external/zlib                               | `f29fc757b1f27c182f36790eb0ccc6cf8ec27e8e` | Zlib               |
+| system/core (fastboot, libsparse, libcutils sockets, diagnose_usb) | `545d2487e38192a2ce25040897ced877cf6b4f53` | Apache-2.0 (fastboot: BSD-3) |
+| system/fs/fs_mgr (liblp, libstorage_literals) | `157112fcbaa00b6e84c63146cfde249c56cd652c` | Apache-2.0 |
+| system/libbase                              | `fef4173e19d97cd4b4fc09a06bccbf800d0d3937` | Apache-2.0 |
+| system/logging (liblog)                     | `d35ba620451b28512f46ebb5421f783fd77968d5` | Apache-2.0 |
+| system/libziparchive                        | `bdd41f9c99400f241363b035eb64ad3d5f063c82` | Apache-2.0 |
+| system/extras (ext4_utils, mke2fs.conf)     | `1289e9b3f282909eec6e80414e14dcc207bda439` | Apache-2.0 |
+| system/tools/mkbootimg (bootimg.h headers)  | `4a27dd13adf9846e12d585d6fe99a375ebb58396` | Apache-2.0 |
+| external/avb (libavb headers)               | `ba2dec4b035b0a3b61c5f8f8a74d86bcd450b1ee` | BSD-3 (AVB authors) |
+| external/e2fsprogs (mke2fs fork)            | `3eb17241db7cd4408cc1bce9d25b602465ace8ff` | GPL-2.0 / LGPL-2.1 |
+| external/f2fs-tools (make_f2fs fork)        | `c64468cb6397fb63bded0f549438b472f7e7cf88` | GPL-2.0 / LGPL-2.1 |
+| external/fmtlib (built into libbase)        | `e3bef0ad2e9d4ea38ba3b4b2b59e0514f7025fed` | MIT (fmt)          |
+| external/googletest (gtest_prod.h only)     | `9bcfc87429e9a9e02ccf2b8424b748f05c4842a5` | BSD-3              |
+| external/zlib                               | `8731e6760935ad5289fd64c37d28155a0fa289e3` | Zlib               |
 | external/xz-embedded (libxz, for `flash-x`) | `d2c16535d139cb185e89120452531bba6b36d3c6` | 0BSD / public domain |
-| external/bzip2 (libbz, for `flash-x`)       | `0ac9a9daea5cce2e775d5da949508593e2ee9206` | BSD-like           |
+| external/bzip2 (libbz, for `flash-x`)       | `3395226d307f42172f7f2350f1f54a62ca394353` | BSD-like           |
 
 System libraries (like Arch's own android-tools): `zlib`, `libcrypto`
 (OpenSSL — liblp metadata SHA256 and `flash-x`'s payload checks),
@@ -164,12 +174,12 @@ Header-only reuse from the tree: `libavb` (AVB footer constants),
 `bootimg.h` (boot/vendor-boot header structs), `libstorage_literals`.
 
 `fastboot --version` reports `PLATFORM_TOOLS_VERSION` via a generated shim
-header (default `36.0.0`, the platform-tools series matching the pinned
+header (default `37.0.3`, the platform-tools release matching the pinned
 snapshot; override with `-DPLATFORM_TOOLS_VERSION=...`).
 
 ## Build
 
-    ./scripts/fetch-aosp.sh                                          # once: ../aosp-adbd
+    ./scripts/fetch-aosp.sh                                          # once: ../aosp-fastboot
     cmake -B build-native -G Ninja -DCMAKE_C_COMPILER=clang -DCMAKE_CXX_COMPILER=clang++
     cmake --build build-native -j$(nproc)
     ./build-native/fastboot_selftest                                 # unit checks (no device)

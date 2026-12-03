@@ -35,8 +35,9 @@ glibc aarch64 binary speaking both TCP adb and USB (FunctionFS).
 ## Upstream
 
 The build compiles sources **in place** from a partial AOSP checkout
-(`../aosp-adbd`) — no source vendoring except `sources/adbd_auth`. Pinned
-component revisions (as of this build, 2025-03 AOSP main):
+(`../aosp-adbd`) — no source vendoring except `sources/adbd_auth`. Note: the adbd
+pins below are still the 2025-03 AOSP main snapshot; only the adb host client
+is pinned to android17-release (26Q2) so far.
 
 | component                                | commit                                    | license    |
 |------------------------------------------|-------------------------------------------|------------|

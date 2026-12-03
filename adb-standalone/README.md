@@ -95,12 +95,12 @@ one.
 
     CMakeLists.txt            build; references the AOSP tree in place
     patches/
-      0001  host UX hooks: adb_mdns.h/adb.cpp declare the mDNS ServiceInfo
-            record locally and report "no mDNS backend" in server-status;
-            client/main.cpp calls adbglue::EarlyInit (and strips our flags from
-            argv); client/commandline.cpp routes help to the categorised
-            renderer and colours `adb devices`; client/file_sync_client.cpp
-            drives the transfer bar from its byte-accounting hook
+      0001  fdevent.h: include <vector> explicitly
+      0002  host UX hooks: client/main.cpp calls adbglue::EarlyInit (and
+            strips our flags from argv); client/commandline.cpp routes help
+            to the categorised renderer and colours `adb devices`;
+            client/file_sync_client.cpp drives the transfer bar from its
+            byte-accounting hook
     src/                      MeowArchMobile UX glue (not AOSP code):
       fb_color.{h,cpp}              SGR escapes; tty/NO_COLOR/FORCE_COLOR
       adb_progress.{h,cpp}          the push/pull bar (width in display columns)
@@ -112,9 +112,11 @@ one.
       adbglue.{h,cpp}               the API the patch calls
     shim/
       include/build/version.h        vendored libbuildversion header
-      include/platform_tools_version.h  version stamp (36.0.0, same as fastboot)
+      include/platform_tools_version.h  version stamp (37.0.3, same as fastboot)
       build_version.cpp              android::build::GetBuildNumber()
-      mdns/mdns_stub.cpp             mDNS API stubs (discovery off, honestly)
+      mdns/mdns_stub.cpp             mDNS backend switch + no-op entry points
+                                     (discovery off, honestly; the service
+                                     table itself is upstream's own code)
       fastdeploy/fastdeploy_stub.cpp Quick Deploy stubs (falls back to a normal
                                      install; see README "What is not built")
       usb_host_stub.cpp              host usb_cleanup() (Linux only)
@@ -123,7 +125,7 @@ one.
         stdatomic.h            C11 atomic names in C++ (liblog's logger.h)
         android-base/thread_annotations.h
                                clang-only lock annotations, neutralized
-    cmake/protobuf-compat/     minimal config.h for AOSP protobuf 21.12
+    cmake/protobuf-compat/     minimal config.h for older AOSP protobuf trees
     cmake/mingw-i686.cmake     Windows cross toolchain (mingw-w64 i686, as soong)
     cmake/win32.cmake          Windows-specific source/flags selection
     win-prebuilt/usb/          Google's prebuilt AdbWinApi (what soong links
@@ -135,26 +137,30 @@ one.
 
 ## Upstream
 
-Sources compile **in place** from the partial AOSP checkout (`../aosp-adbd`,
-shared with the other two projects). Pinned revisions:
+Sources compile **in place** from the partial AOSP checkout (`../aosp-adb`).
+It is adb's own tree: since platform-tools 37 it follows the 26Q2 /
+android17-release pins, while adbd-standalone stays on the 2025-03 tree
+(`../aosp-adbd`) and better_fastboot has `../aosp-fastboot`. Pinned
+revisions:
 
 | component                        | commit                                     | license    |
 |----------------------------------|--------------------------------------------|------------|
-| packages/modules/adb             | `1cf2f017d312f73b3dc53bda85ef2610e35a80e9` | Apache-2.0 |
-| system/core (libbase neighbours, libcutils, libcrypto_utils, diagnose_usb) | `a3b721a32242006b59cb12bd62c9133632af3a2d` | Apache-2.0 |
-| system/libbase                   | `6d19b5c690fa4220c10e42c2326150bbd4d4b7bb` | Apache-2.0 |
-| system/logging/liblog            | `bcac7c30d88a3773a7c0bc9f5617a23a886331fd` | Apache-2.0 |
-| system/libziparchive             | `3861cb86976b51f61193255f61b7bcf99c5f2918` | Apache-2.0 |
-| external/boringssl               | `ff82e866658b678df9ae4aac825828ce45b50209` | ISC-style  |
-| external/protobuf                | `c8206780937dba60e53ce2fef7cc57c50439c30b` | BSD-3      |
-| external/fmtlib                  | `97ceae9d27415d6444f3e24f491da8ed6902ecfa` | MIT        |
-| external/googletest (header)     | `cbeab5d01811d23ea488efc07f2c31f7c53024e2` | BSD-3      |
-| external/libusb                  | `7b5267099855d320f6013d667d113e3619f18bf5` | LGPL-2.1   |
-| external/zlib                    | `f29fc757b1f27c182f36790eb0ccc6cf8ec27e8e` | zlib       |
-| external/lz4                     | `f2a717445d3a8a1aaa5aeef1cb2e9a4bc739e9b1` | BSD-2      |
-| external/zstd                    | `415469b3387190483d00ed838165d022d86cb899` | BSD-3      |
-| external/brotli                  | `e6b1ca20ff13da592055bbbc4f907c68ae8931d2` | MIT        |
-| development (sparse, Windows)    | `88f7870b2c652922dc2afb01c076737e8bc50130` | Apache-2.0 |
+| packages/modules/adb             | `9084198a2d4b0f6a0f174260fb42da33485b684d` | Apache-2.0 |
+| system/core (libbase neighbours, libcutils, libcrypto_utils, diagnose_usb) | `545d2487e38192a2ce25040897ced877cf6b4f53` | Apache-2.0 |
+| system/fs/fs_mgr (liblp, libstorage_literals) | `157112fcbaa00b6e84c63146cfde249c56cd652c` | Apache-2.0 |
+| system/libbase                   | `fef4173e19d97cd4b4fc09a06bccbf800d0d3937` | Apache-2.0 |
+| system/logging/liblog            | `d35ba620451b28512f46ebb5421f783fd77968d5` | Apache-2.0 |
+| system/libziparchive             | `bdd41f9c99400f241363b035eb64ad3d5f063c82` | Apache-2.0 |
+| external/boringssl               | `0cd1f6a94b670e6b61af95a06e71e690ae8e3262` | ISC-style  |
+| external/protobuf                | `db06feae31e2a10ffc7ddaccd9e285ff7c13c0ab` | BSD-3      |
+| external/fmtlib                  | `e3bef0ad2e9d4ea38ba3b4b2b59e0514f7025fed` | MIT        |
+| external/googletest (header)     | `9bcfc87429e9a9e02ccf2b8424b748f05c4842a5` | BSD-3      |
+| external/libusb                  | `70460fc2b43c3948f9caae1fd4eacd2d666a872b` | LGPL-2.1   |
+| external/zlib                    | `8731e6760935ad5289fd64c37d28155a0fa289e3` | zlib       |
+| external/lz4                     | `734e07032602e9a72fcc9701028b0aee45147fcd` | BSD-2      |
+| external/zstd                    | `3c0442c12d0f0b612a8869754a3fdf22bf16ef33` | BSD-3      |
+| external/brotli                  | `a927860e79169483cd0ae4f8ad52937bd2c6d377` | MIT        |
+| development (sparse, Windows)    | `4dafd114fab3c3d9543a5aff0ad097f479915176` | Apache-2.0 |
 
 System libraries: `zlib`, `liblz4`, `libzstd`, `libbrotli`, `libusb-1.0`
 (1.0.30 on Arch; adb needs ≥ 1.0.29 for the superspeed-plus descriptor call),
@@ -171,7 +177,7 @@ unconditionally so one checkout serves both builds and the two cannot drift.
 ## Build
 
     cd adb-standalone
-    ./scripts/fetch-aosp.sh                        # once; shares ../aosp-adbd
+    ./scripts/fetch-aosp.sh                        # once; creates ../aosp-adb
     cmake -B build-native -G Ninja -DCMAKE_BUILD_TYPE=RelWithDebInfo \
           -DCMAKE_C_COMPILER=clang -DCMAKE_CXX_COMPILER=clang++
     cmake --build build-native -j$(nproc)
@@ -290,12 +296,15 @@ the client falls back to something fully supported rather than failing:
 * **mDNS discovery** (`adb pair`/`adb connect` by *service name*, `adb mdns`
   commands, automatic wireless-debugging discovery). Upstream gets it from
   openscreen (fetched from `chromium.googlesource.com`, not an AOSP component)
-  and `external/mdnsresponder` (a client stub that requires the `mdnsd` daemon
-  running and reachable over a Unix socket). `shim/mdns/mdns_stub.cpp` reports
-  discovery as unavailable; `adb mdns check` says so, `adb server-status` omits
-  the backend instead of naming one that is not there. Connect with an explicit
-  address: `adb connect IP:PORT` (the address is shown on the device's wireless
-  debugging screen), or pair with the address plus code.
+  and adbmdns (a Rust zero-config stack under `client/adbmdns`, built with
+  cargo). `shim/mdns/mdns_stub.cpp` replaces the backend switch and reports
+  discovery as unavailable; `adb mdns check` says so, and `adb server-status`
+  reports the mDNS backend as `MDNS_DISABLED` instead of naming one that is not
+  there. The discovered-service table itself (`client/discovered_services.cpp`,
+  used by `mdns track-services`) is upstream's own code and is built.
+  Connect with an explicit address: `adb connect IP:PORT` (the address is shown
+  on the device's wireless debugging screen), or pair with the address plus
+  code.
 * **Quick Deploy** (`adb install --fastdeploy`). It needs `libandroidfw` from
   `frameworks/base` (to parse `AndroidManifest.xml` out of the APK) and
   compiled-in agent APKs generated by a soong rule. `shim/fastdeploy/` stubs the

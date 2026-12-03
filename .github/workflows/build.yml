@@ -32,18 +32,81 @@ jobs:
     steps:
       - name: Install build deps
         run: |
-          pacman -Syu --noconfirm --needed \
+          pacman -Syu --noconfirm --needed ccache \
             git clang compiler-rt libc++ libc++abi lld cmake ninja make \
             protobuf libcap brotli zstd lz4 gcc-libs curl android-tools
 
+      # CMake only consults ccache if it is the launcher; it reads these
+      # from the environment for every configure in the job.
+      - name: Point CMake at ccache
+        run: |
+          echo "CCACHE_DIR=${GITHUB_WORKSPACE}/.ccache" >> "$GITHUB_ENV"
+          echo "CCACHE_MAXSIZE=1G" >> "$GITHUB_ENV"
+          echo "CMAKE_C_COMPILER_LAUNCHER=ccache" >> "$GITHUB_ENV"
+          echo "CMAKE_CXX_COMPILER_LAUNCHER=ccache" >> "$GITHUB_ENV"
+          # ccache's default COMPILERCHECK hashes the compiler's size and
+          # mtime. pacman reinstalls clang/mingw every run, so the mtime
+          # changes and every object is a miss even for a byte-identical
+          # compiler. Hash the content instead.
+          echo "CCACHE_COMPILERCHECK=content" >> "$GITHUB_ENV"
+          # Every runner's checkout lives in a different absolute path
+          # (/home/runner/work/<repo>/<repo> vs /__w/<repo>/<repo>), and the
+          # default hash_dir=true folds the source's CWD into every key, so
+          # the same TU compiled in two runs never matches. base_dir makes
+          # ccache hash those paths relative to the workspace instead.
+          echo "CCACHE_BASEDIR=${GITHUB_WORKSPACE}" >> "$GITHUB_ENV"
+          echo "CCACHE_NOHASHDIR=true" >> "$GITHUB_ENV"
       - uses: actions/checkout@v4
+
+      # All caches are restored AFTER the checkout on purpose: checkout runs
+      # `git clean -ffdx`, which deletes untracked directories — with the
+      # restores above it, every cache was restored and then wiped, so each
+      # run recompiled everything and re-cloned the AOSP trees from scratch.
+      # ccache's directory is explicit (workspace-relative) for the same
+      # reason: ccache-action used to point cache_dir at the outer runner's
+      # ~/.config/ccache/ccache.conf while the compilers inside the container
+      # read /root/.cache/ccache, so restores landed where ccache never looked.
+      - uses: actions/cache@v4
+        with:
+          path: .ccache
+          key: ccache-${{ runner.os }}-${{ github.job }}-${{ hashFiles('**/CMakeLists.txt', '.github/workflows/build.yml') }}
+          restore-keys: ccache-${{ runner.os }}-${{ github.job }}-
+      - uses: actions/cache@v4
+        with:
+          path: |
+            **/build-*/_deps
+            aosp-*/external/protobuf/third_party/utf8_range
+          key: deps-${{ runner.os }}-${{ hashFiles('**/CMakeLists.txt', '.github/workflows/build.yml') }}
+          restore-keys: deps-${{ runner.os }}-
+      # The pinned AOSP trees are a fresh shallow clone every run (a minute or
+      # two each). Their contents are fixed by the SHAs in fetch-aosp.sh, which
+      # skips any tree already present.
+      - uses: actions/cache@v4
+        with:
+          path: |
+            aosp-adb
+            aosp-adbd
+            aosp-fastboot
+          key: aosp-${{ hashFiles('**/scripts/fetch-aosp.sh') }}
+          restore-keys: aosp-
 
       - name: Fetch AOSP sources (pinned)
         working-directory: adbd-standalone
         run: ./scripts/fetch-aosp.sh
 
+      - name: Fetch the adb and fastboot trees (check-patches reads all three)
+        working-directory: adb-standalone
+        run: ./scripts/fetch-aosp.sh
+
+      - name: Fetch the fastboot tree
+        working-directory: better_fastboot
+        run: ./scripts/fetch-aosp.sh
+
       - name: Check every patch applies with exact context
         run: |
+          # Each project has its OWN tree since platform-tools 37: adb and
+          # fastboot moved to the 26Q2 pins, adbd-standalone stayed on 2025-03,
+          # so ../aosp-adbd (adbd's) cannot be the base for the other two.
           # Guards against a class of failure that already bit this repo twice.
           # A hunk whose context only matches with fuzz (patch's default allows
           # 2 lines of drift) is re-applied at a shifted offset on every
@@ -62,6 +125,11 @@ jobs:
           cmake -B build-native -DCMAKE_BUILD_TYPE=RelWithDebInfo \
                 -G Ninja -DCMAKE_C_COMPILER=clang -DCMAKE_CXX_COMPILER=clang++
           cmake --build build-native -j"$(nproc)"
+
+      - name: ccache statistics
+        # A ccache hit still prints "Building" in ninja output, so the
+        # launcher counters are the only real measure. Print them.
+        run: ccache -s
 
       - name: Verify the patched-in behaviour is actually compiled in
         working-directory: adbd-standalone
@@ -123,13 +191,65 @@ jobs:
     steps:
       - name: Install build deps
         run: |
-          pacman -Syu --noconfirm --needed \
+          pacman -Syu --noconfirm --needed ccache \
             git clang compiler-rt libc++ libc++abi lld cmake ninja make \
             protobuf libcap brotli zstd lz4 gcc-libs curl \
             aarch64-linux-gnu-gcc aarch64-linux-gnu-binutils \
             qemu-user-static fakeroot sudo
 
+      # CMake only consults ccache if it is the launcher; it reads these
+      # from the environment for every configure in the job.
+      - name: Point CMake at ccache
+        run: |
+          echo "CCACHE_DIR=${GITHUB_WORKSPACE}/.ccache" >> "$GITHUB_ENV"
+          echo "CCACHE_MAXSIZE=1G" >> "$GITHUB_ENV"
+          echo "CMAKE_C_COMPILER_LAUNCHER=ccache" >> "$GITHUB_ENV"
+          echo "CMAKE_CXX_COMPILER_LAUNCHER=ccache" >> "$GITHUB_ENV"
+          # ccache's default COMPILERCHECK hashes the compiler's size and
+          # mtime. pacman reinstalls clang/mingw every run, so the mtime
+          # changes and every object is a miss even for a byte-identical
+          # compiler. Hash the content instead.
+          echo "CCACHE_COMPILERCHECK=content" >> "$GITHUB_ENV"
+          # Every runner's checkout lives in a different absolute path
+          # (/home/runner/work/<repo>/<repo> vs /__w/<repo>/<repo>), and the
+          # default hash_dir=true folds the source's CWD into every key, so
+          # the same TU compiled in two runs never matches. base_dir makes
+          # ccache hash those paths relative to the workspace instead.
+          echo "CCACHE_BASEDIR=${GITHUB_WORKSPACE}" >> "$GITHUB_ENV"
+          echo "CCACHE_NOHASHDIR=true" >> "$GITHUB_ENV"
       - uses: actions/checkout@v4
+
+      # All caches are restored AFTER the checkout on purpose: checkout runs
+      # `git clean -ffdx`, which deletes untracked directories — with the
+      # restores above it, every cache was restored and then wiped, so each
+      # run recompiled everything and re-cloned the AOSP trees from scratch.
+      # ccache's directory is explicit (workspace-relative) for the same
+      # reason: ccache-action used to point cache_dir at the outer runner's
+      # ~/.config/ccache/ccache.conf while the compilers inside the container
+      # read /root/.cache/ccache, so restores landed where ccache never looked.
+      - uses: actions/cache@v4
+        with:
+          path: .ccache
+          key: ccache-${{ runner.os }}-${{ github.job }}-${{ hashFiles('**/CMakeLists.txt', '.github/workflows/build.yml') }}
+          restore-keys: ccache-${{ runner.os }}-${{ github.job }}-
+      - uses: actions/cache@v4
+        with:
+          path: |
+            **/build-*/_deps
+            aosp-*/external/protobuf/third_party/utf8_range
+          key: deps-${{ runner.os }}-${{ hashFiles('**/CMakeLists.txt', '.github/workflows/build.yml') }}
+          restore-keys: deps-${{ runner.os }}-
+      # The pinned AOSP trees are a fresh shallow clone every run (a minute or
+      # two each). Their contents are fixed by the SHAs in fetch-aosp.sh, which
+      # skips any tree already present.
+      - uses: actions/cache@v4
+        with:
+          path: |
+            aosp-adb
+            aosp-adbd
+            aosp-fastboot
+          key: aosp-${{ hashFiles('**/scripts/fetch-aosp.sh') }}
+          restore-keys: aosp-
 
       - name: Fetch AOSP sources (pinned)
         working-directory: adbd-standalone
@@ -157,6 +277,11 @@ jobs:
             -DHOST_PROTOC="$PWD/build-native/protobuf/protoc" \
             -DCMAKE_BUILD_TYPE=RelWithDebInfo
           cmake --build build-aarch64 -j"$(nproc)"
+
+      - name: ccache statistics
+        # A ccache hit still prints "Building" in ninja output, so the
+        # launcher counters are the only real measure. Print them.
+        run: ccache -s
 
       - name: Verify binary
         run: |
@@ -211,15 +336,75 @@ jobs:
           # static_asserts that Block is standard-layout and libstdc++'s
           # unique_ptr is not. Without them protobuf's own sources fail with
           # "'atomic' file not found" — a misleading error that cost a CI run.
-          pacman -Syu --noconfirm --needed \
+          pacman -Syu --noconfirm --needed ccache \
             git clang cmake ninja make pkgconf zlib gcc-libs libc++ libc++abi \
             fakeroot curl python lz4 zstd brotli libusb systemd-libs \
             zsh fish
 
+      # CMake only consults ccache if it is the launcher; it reads these
+      # from the environment for every configure in the job.
+      - name: Point CMake at ccache
+        run: |
+          echo "CCACHE_DIR=${GITHUB_WORKSPACE}/.ccache" >> "$GITHUB_ENV"
+          echo "CCACHE_MAXSIZE=1G" >> "$GITHUB_ENV"
+          echo "CMAKE_C_COMPILER_LAUNCHER=ccache" >> "$GITHUB_ENV"
+          echo "CMAKE_CXX_COMPILER_LAUNCHER=ccache" >> "$GITHUB_ENV"
+          # ccache's default COMPILERCHECK hashes the compiler's size and
+          # mtime. pacman reinstalls clang/mingw every run, so the mtime
+          # changes and every object is a miss even for a byte-identical
+          # compiler. Hash the content instead.
+          echo "CCACHE_COMPILERCHECK=content" >> "$GITHUB_ENV"
+          # Every runner's checkout lives in a different absolute path
+          # (/home/runner/work/<repo>/<repo> vs /__w/<repo>/<repo>), and the
+          # default hash_dir=true folds the source's CWD into every key, so
+          # the same TU compiled in two runs never matches. base_dir makes
+          # ccache hash those paths relative to the workspace instead.
+          echo "CCACHE_BASEDIR=${GITHUB_WORKSPACE}" >> "$GITHUB_ENV"
+          echo "CCACHE_NOHASHDIR=true" >> "$GITHUB_ENV"
       - uses: actions/checkout@v4
 
-      - name: Fetch AOSP sources (pinned; shared with the other jobs' tree)
+      # All caches are restored AFTER the checkout on purpose: checkout runs
+      # `git clean -ffdx`, which deletes untracked directories — with the
+      # restores above it, every cache was restored and then wiped, so each
+      # run recompiled everything and re-cloned the AOSP trees from scratch.
+      # ccache's directory is explicit (workspace-relative) for the same
+      # reason: ccache-action used to point cache_dir at the outer runner's
+      # ~/.config/ccache/ccache.conf while the compilers inside the container
+      # read /root/.cache/ccache, so restores landed where ccache never looked.
+      - uses: actions/cache@v4
+        with:
+          path: .ccache
+          key: ccache-${{ runner.os }}-${{ github.job }}-${{ hashFiles('**/CMakeLists.txt', '.github/workflows/build.yml') }}
+          restore-keys: ccache-${{ runner.os }}-${{ github.job }}-
+      - uses: actions/cache@v4
+        with:
+          path: |
+            **/build-*/_deps
+            aosp-*/external/protobuf/third_party/utf8_range
+          key: deps-${{ runner.os }}-${{ hashFiles('**/CMakeLists.txt', '.github/workflows/build.yml') }}
+          restore-keys: deps-${{ runner.os }}-
+      # The pinned AOSP trees are a fresh shallow clone every run (a minute or
+      # two each). Their contents are fixed by the SHAs in fetch-aosp.sh, which
+      # skips any tree already present.
+      - uses: actions/cache@v4
+        with:
+          path: |
+            aosp-adb
+            aosp-adbd
+            aosp-fastboot
+          key: aosp-${{ hashFiles('**/scripts/fetch-aosp.sh') }}
+          restore-keys: aosp-
+
+      - name: Fetch AOSP sources (pinned; adb's own ../aosp-adb tree)
         working-directory: adb-standalone
+        run: ./scripts/fetch-aosp.sh
+
+      # "Build adbd (the suite's peer)" below builds adbd-standalone, which
+      # reads ../aosp-adbd — a different tree, since the two projects no
+      # longer share pins. Without this the adbd configure stops at
+      # "AOSP_ROOT=.../aosp-adbd does not look like an AOSP tree".
+      - name: Fetch the adbd tree (the suite's peer)
+        working-directory: adbd-standalone
         run: ./scripts/fetch-aosp.sh
 
       - name: Configure & build (native)
@@ -228,6 +413,11 @@ jobs:
           cmake -B build-native -G Ninja -DCMAKE_BUILD_TYPE=RelWithDebInfo \
                 -DCMAKE_C_COMPILER=clang -DCMAKE_CXX_COMPILER=clang++
           cmake --build build-native -j"$(nproc)"
+
+      - name: ccache statistics
+        # A ccache hit still prints "Building" in ninja output, so the
+        # launcher counters are the only real measure. Print them.
+        run: ccache -s
 
       - name: Verify binary
         working-directory: adb-standalone
@@ -239,13 +429,13 @@ jobs:
           # old call sites must be gone and the new helpers present, or a patch
           # silently did not apply and "building file list..." costs one round
           # trip per directory again.
-          SYNC=../aosp-adbd/packages/modules/adb/client/file_sync_client.cpp
+          SYNC=../aosp-adb/packages/modules/adb/client/file_sync_client.cpp
           grep -q 'SendRequestBatch' "$SYNC"
           grep -q 'SendRecv2Batch' "$SYNC"
           grep -q 'remote_build_list(sc, file_list, current.rpath' "$SYNC" \
             && { echo "the recursive walk is still there"; exit 1; } || true
           # Nagle off on accepted sockets (adb_listeners.cpp): two call sites.
-          N=$(grep -c 'disable_tcp_nagle(fd.get())' ../aosp-adbd/packages/modules/adb/adb_listeners.cpp)
+          N=$(grep -c 'disable_tcp_nagle(fd.get())' ../aosp-adb/packages/modules/adb/adb_listeners.cpp)
           [ "$N" = "2" ] || { echo "Nagle still on for accepted sockets ($N, want 2)"; exit 1; }
           # mDNS is deliberately absent; it must say so rather than pretend.
           ./build-native/adb mdns check > /tmp/mdns.txt 2>&1
@@ -291,7 +481,7 @@ jobs:
           pacman -T glibc gcc-libs libc++ libc++abi zlib lz4 zstd brotli libusb systemd-libs
           useradd -m builder || true
           echo 'builder ALL=(ALL) NOPASSWD: ALL' > /etc/sudoers.d/builder
-          chown -R builder:builder . ../aosp-adbd
+          chown -R builder:builder . ../aosp-adb
           sudo -u builder bash -c 'makepkg -f'
           tar --zstd -xOf adb-meowarch-*.pkg.tar.zst .PKGINFO | grep '^arch = x86_64$'
           # The package name stays adb-meowarch (upgrades), but both command
@@ -361,12 +551,64 @@ jobs:
           # them the codegen step dies with
           #   protoc: error while loading shared libraries: libc++.so.1
           # (exit 127) — which is what one run of this job hit.
-          pacman -Syu --noconfirm --needed \
+          pacman -Syu --noconfirm --needed ccache \
             git cmake ninja make pkgconf fakeroot curl python \
             libc++ libc++abi gcc-libs \
             mingw-w64-gcc mingw-w64-crt mingw-w64-headers mingw-w64-winpthreads
 
+      # CMake only consults ccache if it is the launcher; it reads these
+      # from the environment for every configure in the job.
+      - name: Point CMake at ccache
+        run: |
+          echo "CCACHE_DIR=${GITHUB_WORKSPACE}/.ccache" >> "$GITHUB_ENV"
+          echo "CCACHE_MAXSIZE=1G" >> "$GITHUB_ENV"
+          echo "CMAKE_C_COMPILER_LAUNCHER=ccache" >> "$GITHUB_ENV"
+          echo "CMAKE_CXX_COMPILER_LAUNCHER=ccache" >> "$GITHUB_ENV"
+          # ccache's default COMPILERCHECK hashes the compiler's size and
+          # mtime. pacman reinstalls clang/mingw every run, so the mtime
+          # changes and every object is a miss even for a byte-identical
+          # compiler. Hash the content instead.
+          echo "CCACHE_COMPILERCHECK=content" >> "$GITHUB_ENV"
+          # Every runner's checkout lives in a different absolute path
+          # (/home/runner/work/<repo>/<repo> vs /__w/<repo>/<repo>), and the
+          # default hash_dir=true folds the source's CWD into every key, so
+          # the same TU compiled in two runs never matches. base_dir makes
+          # ccache hash those paths relative to the workspace instead.
+          echo "CCACHE_BASEDIR=${GITHUB_WORKSPACE}" >> "$GITHUB_ENV"
+          echo "CCACHE_NOHASHDIR=true" >> "$GITHUB_ENV"
       - uses: actions/checkout@v4
+
+      # All caches are restored AFTER the checkout on purpose: checkout runs
+      # `git clean -ffdx`, which deletes untracked directories — with the
+      # restores above it, every cache was restored and then wiped, so each
+      # run recompiled everything and re-cloned the AOSP trees from scratch.
+      # ccache's directory is explicit (workspace-relative) for the same
+      # reason: ccache-action used to point cache_dir at the outer runner's
+      # ~/.config/ccache/ccache.conf while the compilers inside the container
+      # read /root/.cache/ccache, so restores landed where ccache never looked.
+      - uses: actions/cache@v4
+        with:
+          path: .ccache
+          key: ccache-${{ runner.os }}-${{ github.job }}-${{ hashFiles('**/CMakeLists.txt', '.github/workflows/build.yml') }}
+          restore-keys: ccache-${{ runner.os }}-${{ github.job }}-
+      - uses: actions/cache@v4
+        with:
+          path: |
+            **/build-*/_deps
+            aosp-*/external/protobuf/third_party/utf8_range
+          key: deps-${{ runner.os }}-${{ hashFiles('**/CMakeLists.txt', '.github/workflows/build.yml') }}
+          restore-keys: deps-${{ runner.os }}-
+      # The pinned AOSP trees are a fresh shallow clone every run (a minute or
+      # two each). Their contents are fixed by the SHAs in fetch-aosp.sh, which
+      # skips any tree already present.
+      - uses: actions/cache@v4
+        with:
+          path: |
+            aosp-adb
+            aosp-adbd
+            aosp-fastboot
+          key: aosp-${{ hashFiles('**/scripts/fetch-aosp.sh') }}
+          restore-keys: aosp-
 
       - name: Download host protoc
         uses: actions/download-artifact@v4
@@ -419,6 +661,11 @@ jobs:
           i686-w64-mingw32-strings build-win32/adb.exe \
             | grep -c 'power notifications disabled' | tee /tmp/p0006.txt
           [ "$(cat /tmp/p0006.txt)" -eq 2 ]
+
+      - name: ccache statistics
+        # A ccache hit still prints "Building" in ninja output, so the
+        # launcher counters are the only real measure. Print them.
+        run: ccache -s
 
       - name: Stage dist (exe + Google's DLLs, platform-tools layout)
         working-directory: adb-standalone
@@ -703,11 +950,63 @@ jobs:
     steps:
       - name: Install build deps
         run: |
-          pacman -Syu --noconfirm --needed \
+          pacman -Syu --noconfirm --needed ccache \
             git clang cmake ninja make pkgconf zlib openssl gcc-libs \
             fakeroot curl python android-tools zsh fish
 
+      # CMake only consults ccache if it is the launcher; it reads these
+      # from the environment for every configure in the job.
+      - name: Point CMake at ccache
+        run: |
+          echo "CCACHE_DIR=${GITHUB_WORKSPACE}/.ccache" >> "$GITHUB_ENV"
+          echo "CCACHE_MAXSIZE=1G" >> "$GITHUB_ENV"
+          echo "CMAKE_C_COMPILER_LAUNCHER=ccache" >> "$GITHUB_ENV"
+          echo "CMAKE_CXX_COMPILER_LAUNCHER=ccache" >> "$GITHUB_ENV"
+          # ccache's default COMPILERCHECK hashes the compiler's size and
+          # mtime. pacman reinstalls clang/mingw every run, so the mtime
+          # changes and every object is a miss even for a byte-identical
+          # compiler. Hash the content instead.
+          echo "CCACHE_COMPILERCHECK=content" >> "$GITHUB_ENV"
+          # Every runner's checkout lives in a different absolute path
+          # (/home/runner/work/<repo>/<repo> vs /__w/<repo>/<repo>), and the
+          # default hash_dir=true folds the source's CWD into every key, so
+          # the same TU compiled in two runs never matches. base_dir makes
+          # ccache hash those paths relative to the workspace instead.
+          echo "CCACHE_BASEDIR=${GITHUB_WORKSPACE}" >> "$GITHUB_ENV"
+          echo "CCACHE_NOHASHDIR=true" >> "$GITHUB_ENV"
       - uses: actions/checkout@v4
+
+      # All caches are restored AFTER the checkout on purpose: checkout runs
+      # `git clean -ffdx`, which deletes untracked directories — with the
+      # restores above it, every cache was restored and then wiped, so each
+      # run recompiled everything and re-cloned the AOSP trees from scratch.
+      # ccache's directory is explicit (workspace-relative) for the same
+      # reason: ccache-action used to point cache_dir at the outer runner's
+      # ~/.config/ccache/ccache.conf while the compilers inside the container
+      # read /root/.cache/ccache, so restores landed where ccache never looked.
+      - uses: actions/cache@v4
+        with:
+          path: .ccache
+          key: ccache-${{ runner.os }}-${{ github.job }}-${{ hashFiles('**/CMakeLists.txt', '.github/workflows/build.yml') }}
+          restore-keys: ccache-${{ runner.os }}-${{ github.job }}-
+      - uses: actions/cache@v4
+        with:
+          path: |
+            **/build-*/_deps
+            aosp-*/external/protobuf/third_party/utf8_range
+          key: deps-${{ runner.os }}-${{ hashFiles('**/CMakeLists.txt', '.github/workflows/build.yml') }}
+          restore-keys: deps-${{ runner.os }}-
+      # The pinned AOSP trees are a fresh shallow clone every run (a minute or
+      # two each). Their contents are fixed by the SHAs in fetch-aosp.sh, which
+      # skips any tree already present.
+      - uses: actions/cache@v4
+        with:
+          path: |
+            aosp-adb
+            aosp-adbd
+            aosp-fastboot
+          key: aosp-${{ hashFiles('**/scripts/fetch-aosp.sh') }}
+          restore-keys: aosp-
 
       - name: Fetch AOSP sources (pinned)
         working-directory: better_fastboot
@@ -719,6 +1018,11 @@ jobs:
           cmake -B build-native -DCMAKE_BUILD_TYPE=RelWithDebInfo \
                 -G Ninja -DCMAKE_C_COMPILER=clang -DCMAKE_CXX_COMPILER=clang++
           cmake --build build-native -j"$(nproc)"
+
+      - name: ccache statistics
+        # A ccache hit still prints "Building" in ninja output, so the
+        # launcher counters are the only real measure. Print them.
+        run: ccache -s
 
       - name: Smoke test
         working-directory: better_fastboot
@@ -735,7 +1039,7 @@ jobs:
           # mke2fs -E android_sparse (the Android e2fsprogs fork) emits a
           # sparse ext4 image, as `fastboot -w` needs.
           FB="$PWD/build-native"
-          AOSP="$PWD/../aosp-adbd"
+          AOSP="$PWD/../aosp-fastboot"
           cd /tmp
           MKE2FS_CONFIG="$AOSP/system/extras/ext4_utils/mke2fs.conf" \
             "$FB/mke2fs" -t ext4 -b 4096 \
@@ -772,7 +1076,7 @@ jobs:
         run: |
           useradd -m builder || true
           echo 'builder ALL=(ALL) NOPASSWD: ALL' > /etc/sudoers.d/builder
-          chown -R builder:builder . ../aosp-adbd
+          chown -R builder:builder . ../aosp-fastboot
           sudo -u builder bash -c 'makepkg -f'
           tar --zstd -xOf fastboot-meowarch-*.pkg.tar.zst .PKGINFO | grep '^arch = x86_64$'
           # both command names must be present in the package
@@ -806,11 +1110,63 @@ jobs:
     steps:
       - name: Install build deps
         run: |
-          pacman -Syu --noconfirm --needed \
+          pacman -Syu --noconfirm --needed ccache \
             git cmake ninja make pkgconf fakeroot curl python \
             mingw-w64-gcc mingw-w64-crt mingw-w64-headers mingw-w64-winpthreads
 
+      # CMake only consults ccache if it is the launcher; it reads these
+      # from the environment for every configure in the job.
+      - name: Point CMake at ccache
+        run: |
+          echo "CCACHE_DIR=${GITHUB_WORKSPACE}/.ccache" >> "$GITHUB_ENV"
+          echo "CCACHE_MAXSIZE=1G" >> "$GITHUB_ENV"
+          echo "CMAKE_C_COMPILER_LAUNCHER=ccache" >> "$GITHUB_ENV"
+          echo "CMAKE_CXX_COMPILER_LAUNCHER=ccache" >> "$GITHUB_ENV"
+          # ccache's default COMPILERCHECK hashes the compiler's size and
+          # mtime. pacman reinstalls clang/mingw every run, so the mtime
+          # changes and every object is a miss even for a byte-identical
+          # compiler. Hash the content instead.
+          echo "CCACHE_COMPILERCHECK=content" >> "$GITHUB_ENV"
+          # Every runner's checkout lives in a different absolute path
+          # (/home/runner/work/<repo>/<repo> vs /__w/<repo>/<repo>), and the
+          # default hash_dir=true folds the source's CWD into every key, so
+          # the same TU compiled in two runs never matches. base_dir makes
+          # ccache hash those paths relative to the workspace instead.
+          echo "CCACHE_BASEDIR=${GITHUB_WORKSPACE}" >> "$GITHUB_ENV"
+          echo "CCACHE_NOHASHDIR=true" >> "$GITHUB_ENV"
       - uses: actions/checkout@v4
+
+      # All caches are restored AFTER the checkout on purpose: checkout runs
+      # `git clean -ffdx`, which deletes untracked directories — with the
+      # restores above it, every cache was restored and then wiped, so each
+      # run recompiled everything and re-cloned the AOSP trees from scratch.
+      # ccache's directory is explicit (workspace-relative) for the same
+      # reason: ccache-action used to point cache_dir at the outer runner's
+      # ~/.config/ccache/ccache.conf while the compilers inside the container
+      # read /root/.cache/ccache, so restores landed where ccache never looked.
+      - uses: actions/cache@v4
+        with:
+          path: .ccache
+          key: ccache-${{ runner.os }}-${{ github.job }}-${{ hashFiles('**/CMakeLists.txt', '.github/workflows/build.yml') }}
+          restore-keys: ccache-${{ runner.os }}-${{ github.job }}-
+      - uses: actions/cache@v4
+        with:
+          path: |
+            **/build-*/_deps
+            aosp-*/external/protobuf/third_party/utf8_range
+          key: deps-${{ runner.os }}-${{ hashFiles('**/CMakeLists.txt', '.github/workflows/build.yml') }}
+          restore-keys: deps-${{ runner.os }}-
+      # The pinned AOSP trees are a fresh shallow clone every run (a minute or
+      # two each). Their contents are fixed by the SHAs in fetch-aosp.sh, which
+      # skips any tree already present.
+      - uses: actions/cache@v4
+        with:
+          path: |
+            aosp-adb
+            aosp-adbd
+            aosp-fastboot
+          key: aosp-${{ hashFiles('**/scripts/fetch-aosp.sh') }}
+          restore-keys: aosp-
 
       - name: Fetch AOSP sources (pinned; adds sparse development checkout)
         working-directory: better_fastboot
@@ -835,6 +1191,11 @@ jobs:
           if grep -qiE 'libstdc|libgcc|libwinpthread' /tmp/dlls.txt; then
             echo "static runtimes leaked into imports"; exit 1
           fi
+
+      - name: ccache statistics
+        # A ccache hit still prints "Building" in ninja output, so the
+        # launcher counters are the only real measure. Print them.
+        run: ccache -s
 
       - name: Stage dist (exe + Google's DLLs, platform-tools layout)
         working-directory: better_fastboot
@@ -946,3 +1307,87 @@ jobs:
           python test_flash_x.py ./fastboot.exe > flashx.txt 2>&1
           strip_cr < flashx.txt
           strip_cr < flashx.txt | tail -1 | grep -q '0 failed'
+
+  package-release:
+    # One zip per platform, assembled from artifacts the build jobs already
+    # produced (each was smoke-tested where it runs, so packaging only):
+    #   platform-linux-x86_64.zip — adb + fastboot Arch packages
+    #   platform-win32-x86_64.zip — Google's platform-tools flat layout
+    #   meowarch-adbd-aarch64.zip — the daemon's Arch Linux ARM package
+    name: release packages
+    needs: [build-aarch64, build-adb, build-fastboot, build-adb-windows, build-fastboot-windows]
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: adb-meowarch-x86_64-pkg
+          path: in/adb
+      - uses: actions/download-artifact@v4
+        with:
+          name: fastboot-meowarch-x86_64-pkg
+          path: in/fastboot
+      - uses: actions/download-artifact@v4
+        with:
+          name: adbd-meowarch-aarch64-pkg
+          path: in/adbd
+      - uses: actions/download-artifact@v4
+        with:
+          name: adb-meowarch-win32
+          path: in/adb-win32
+      - uses: actions/download-artifact@v4
+        with:
+          name: fastboot-meowarch-win32
+          path: in/fastboot-win32
+
+      - name: platform-linux-x86_64.zip
+        run: |
+          set -euo pipefail
+          mkdir -p out/
+          cp in/adb/*.pkg.tar.zst in/fastboot/*.pkg.tar.zst out/
+          (cd out && zip platform-linux-x86_64.zip *.pkg.tar.zst)
+          unzip -l out/platform-linux-x86_64.zip
+
+      - name: platform-win32-x86_64.zip
+        run: |
+          set -euo pipefail
+          NAME=platform-win32-x86_64
+          mkdir -p out/"$NAME"
+          # Both jobs stage the same two Google DLLs. The first copy wins, but
+          # a differing duplicate means the two builds pin different
+          # revisions: fail rather than silently ship one of them.
+          for f in in/adb-win32/* in/fastboot-win32/*; do
+            dst="out/$NAME/$(basename "$f")"
+            if [ -e "$dst" ]; then
+              cmp "$dst" "$f" || { echo "artifact mismatch: $f"; exit 1; }
+            else
+              cp "$f" "$dst"
+            fi
+          done
+          # The artifact store drops the exec bit; the exes are what users run.
+          chmod 755 out/"$NAME"/*.exe
+          # The official zip carries only what a user runs: no selftest, no
+          # unit-test binaries, no Python test scaffolding.
+          rm -f out/"$NAME"/fastboot_selftest.exe out/"$NAME"/test_*.exe \
+                out/"$NAME"/*.py out/"$NAME"/help-baseline-en.txt
+          test -f out/"$NAME"/adb.exe
+          test -f out/"$NAME"/fastboot.exe
+          test -f out/"$NAME"/AdbWinApi.dll
+          test -f out/"$NAME"/AdbWinUsbApi.dll
+          ls -l out/"$NAME"
+          (cd out && zip -r "$NAME.zip" "$NAME")
+
+      - name: meowarch-adbd-aarch64.zip
+        run: |
+          set -euo pipefail
+          NAME=meowarch-adbd-aarch64
+          mkdir -p out/"$NAME"
+          cp in/adbd/adbd-meowarch-*.pkg.tar.zst out/"$NAME"/
+          (cd out && zip "$NAME.zip" "$NAME"/*)
+
+      - name: Upload release packages
+        uses: actions/upload-artifact@v4
+        with:
+          name: release-packages
+          path: out/*.zip
+          if-no-files-found: error

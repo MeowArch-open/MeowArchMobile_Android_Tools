@@ -2,7 +2,7 @@
 # fastboot-meowarch — AOSP's official host fastboot tool, built standalone.
 #
 # This PKGBUILD runs in-place inside better_fastboot/ next to a checkout of
-# the AOSP tree (../aosp-adbd, shared with adbd-standalone). Build first:
+# the AOSP tree (../aosp-fastboot, its own 26Q2 checkout). Build first:
 #
 #   cd better_fastboot
 #   ./scripts/fetch-aosp.sh            # once
@@ -24,7 +24,7 @@
 # packages install side by side.
 
 pkgname=fastboot-meowarch
-pkgver=36.0.0
+pkgver=37.0.3
 pkgrel=4
 pkgdesc="AOSP host fastboot tool (official usb_linux backend), built standalone — with Android mke2fs/make_f2fs for 'fastboot -w'"
 arch=('x86_64')
@@ -49,7 +49,7 @@ package() {
     # the Android mke2fs profile fastboot points MKE2FS_CONFIG at (from the
     # AOSP tree; cmake's install rule would put it in bin/, but package()
     # reads the source of truth directly)
-    install -Dm644 "$root/../aosp-adbd/system/extras/ext4_utils/mke2fs.conf" \
+    install -Dm644 "$root/../aosp-fastboot/system/extras/ext4_utils/mke2fs.conf" \
         "$libdir/mke2fs.conf"
 
     # Two command names, one binary: mfastboot (short, primary) and

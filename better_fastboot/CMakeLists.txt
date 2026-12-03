@@ -6,8 +6,9 @@
 # glue (this file, shims, packaging) is ours.
 #
 # The AOSP tree is referenced in place (no source copying): pass
-#   -DAOSP_ROOT=/path/to/aosp-adbd
-# Defaults to ../aosp-adbd relative to this file (shared with adbd-standalone).
+#   -DAOSP_ROOT=/path/to/aosp-fastboot
+# Defaults to ../aosp-fastboot relative to this file (its own 26Q2 tree:
+# adb-standalone and adbd-standalone pin different generations).
 #
 # Targets:
 #   fastboot       — the flashing tool (USB via usb_linux.cpp + TCP/UDP)
@@ -42,7 +43,9 @@ if(CMAKE_CXX_COMPILER_ID STREQUAL "GNU")
     add_compile_options(-include "${CMAKE_CURRENT_SOURCE_DIR}/shim/gnu_compat/compat.h")
 endif()
 
-set(CMAKE_CXX_STANDARD 20)
+# C++23 because libbase's file.cpp uses std::string::resize_and_overwrite(),
+# a C++23 member that libc++ hides below _LIBCPP_STD_VER >= 23.
+set(CMAKE_CXX_STANDARD 23)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(CMAKE_C_STANDARD 11)
 set(CMAKE_POSITION_INDEPENDENT_CODE ON)
@@ -50,7 +53,9 @@ set(CMAKE_POSITION_INDEPENDENT_CODE ON)
 option(FASTBOOT_USE_LIBCXX "link against libc++ instead of the system libstdc++" OFF)
 option(FASTBOOT_BUILD_FS_TOOLS "also build mke2fs / make_f2fs (needed for `fastboot -w`)" ON)
 if(FASTBOOT_USE_LIBCXX)
-    add_compile_options(-stdlib=libc++)
+    # C++ only: clang also drives the C compilers here (xz-embedded's .c
+    # sources, zlib), and `cc` rejects -stdlib=libc++ outright.
+    add_compile_options($<$<COMPILE_LANGUAGE:CXX>:-stdlib=libc++>)
     add_link_options(-stdlib=libc++)
 endif()
 
@@ -59,7 +64,7 @@ if(NOT CMAKE_BUILD_TYPE)
 endif()
 
 # ---------------------------------------------------------------- paths
-get_filename_component(AOSP_ROOT_DEFAULT "${CMAKE_CURRENT_SOURCE_DIR}/../aosp-adbd" ABSOLUTE)
+get_filename_component(AOSP_ROOT_DEFAULT "${CMAKE_CURRENT_SOURCE_DIR}/../aosp-fastboot" ABSOLUTE)
 set(AOSP_ROOT "${AOSP_ROOT_DEFAULT}" CACHE PATH "AOSP tree to pull fastboot/liblp/... sources from")
 
 set(FASTBOOT "${AOSP_ROOT}/system/core/fastboot")
@@ -68,10 +73,20 @@ set(LIBBASE  "${AOSP_ROOT}/system/libbase")
 set(LIBLOG   "${AOSP_ROOT}/system/logging/liblog")
 set(LIBSPARSE "${AOSP_ROOT}/system/core/libsparse")
 set(LIBZIP   "${AOSP_ROOT}/system/libziparchive")
-set(LIBLP    "${AOSP_ROOT}/system/core/fs_mgr/liblp")
-set(LITERAL  "${AOSP_ROOT}/system/core/fs_mgr/libstorage_literals")
+# fs_mgr moved from system/core to platform/system/fs in android17-release.
+set(LIBLP    "${AOSP_ROOT}/system/fs/fs_mgr/liblp")
+set(LITERAL  "${AOSP_ROOT}/system/fs/fs_mgr/libstorage_literals")
 set(EXT4UTIL "${AOSP_ROOT}/system/extras/ext4_utils")
 set(AVB      "${AOSP_ROOT}/external/avb")
+# SHA backends: 2025-03 (and earlier) kept the reference implementations in
+# libavb/sha/; the android17-release tree moved them to libavb/crypto/ (the
+# same C sources soong's avb_crypto_ops_impl_crypto names). Pick whichever
+# the checkout has so one CMakeLists serves both trees.
+if(EXISTS "${AVB}/libavb/crypto/sha256_impl.c")
+    set(AVB_CRYPTO_DIR "${AVB}/libavb/crypto")
+else()
+    set(AVB_CRYPTO_DIR "${AVB}/libavb/sha")
+endif()
 set(MKBOOTIMG "${AOSP_ROOT}/system/tools/mkbootimg")
 set(GTEST    "${AOSP_ROOT}/external/googletest")
 set(FMTLIB   "${AOSP_ROOT}/external/fmtlib")
@@ -101,9 +116,10 @@ endif()
 # (daemon/main.cpp once carried 22 copies of the ADBD_NO_AUTH block that
 # way). With fuzz off, a bad hunk fails loudly instead. scripts/
 # check-patches.py verifies every patch applies exactly and is idempotent.
-#   0001  fastboot_driver_interface.h: include <cstdint> explicitly — the
-#         pinned 2025-03 snapshot omits it and newer libstdc++/libc++ headers
-#         no longer leak uint32_t into it (soong build broke the same way).
+#   0001  fastboot_driver_interface.h: include <cstdint> and <cstring>
+#         explicitly — the pinned tree omits both and newer libstdc++/libc++
+#         headers no longer leak uint32_t/memcpy into it (FetchAtOffset's
+#         memcpy only compiled through a transitive <cstring>).
 #   0002  super_flash_helper.cpp: include <climits> explicitly (UINT_MAX).
 #   0003  MeowArchMobile UX integration: color (fbglue/fb_color), live
 #         progress + speed bar (fb_progress via a driver progress callback),
@@ -136,10 +152,10 @@ endforeach()
 # time). Implementations in shim/.
 #
 # PLATFORM_TOOLS_VERSION: the soong genrule reads the release-config value,
-# unreachable from here. Default "36.0.0" is the platform-tools series the
-# pinned 2025-03 AOSP main snapshot corresponds to; override with
+# unreachable from here. Default "37.0.3" is the platform-tools release the
+# pinned android17-release (26Q2) AOSP snapshot corresponds to; override with
 # -DPLATFORM_TOOLS_VERSION=... to match a different dist.
-set(PLATFORM_TOOLS_VERSION "36.0.0" CACHE STRING "version string reported by `fastboot --version`")
+set(PLATFORM_TOOLS_VERSION "37.0.3" CACHE STRING "version string reported by `fastboot --version`")
 configure_file(shim/platform_tools_version.h.in
                "${CMAKE_CURRENT_BINARY_DIR}/gen/include/platform_tools_version.h" @ONLY)
 
@@ -247,7 +263,8 @@ target_compile_options(fmt_static PRIVATE -fno-exceptions -UNDEBUG)
 # Soong's windows block swaps errors_unix.cpp for errors_windows.cpp + utf8.cpp
 # and excludes cmsg.cpp (needs <sys/socket.h>).
 add_library(base_static STATIC
-    ${LIBBASE}/abi_compatibility.cpp
+    # abi_compatibility.cpp left libbase when the tree moved to android17-release
+    # (26Q2); nothing here ever called its one weak symbol.
     ${LIBBASE}/chrono_utils.cpp
     $<$<NOT:$<BOOL:${WIN32_BUILD}>>:${LIBBASE}/cmsg.cpp>
     ${LIBBASE}/file.cpp
@@ -282,6 +299,9 @@ add_library(cutils_sockets STATIC
     $<$<NOT:$<BOOL:${WIN32_BUILD}>>:${SYSCORE}/libcutils/socket_local_client_unix.cpp>
     $<$<NOT:$<BOOL:${WIN32_BUILD}>>:${SYSCORE}/libcutils/socket_local_server_unix.cpp>
     $<$<NOT:$<BOOL:${WIN32_BUILD}>>:${SYSCORE}/libcutils/socket_network_client_unix.cpp>
+    # sockets_utils.cpp: toggle_O_NONBLOCK(), used by
+    # socket_network_client_unix.cpp since android17-release.
+    $<$<NOT:$<BOOL:${WIN32_BUILD}>>:${SYSCORE}/libcutils/sockets_utils.cpp>
     $<$<NOT:$<BOOL:${WIN32_BUILD}>>:${SYSCORE}/libcutils/sockets_unix.cpp>
     $<$<BOOL:${WIN32_BUILD}>:${SYSCORE}/libcutils/sockets_windows.cpp>
     $<$<BOOL:${WIN32_BUILD}>:${SYSCORE}/libcutils/socket_inaddr_any_server_windows.cpp>
@@ -383,7 +403,7 @@ if(WIN32_BUILD)
         "${CMAKE_CURRENT_SOURCE_DIR}/shim/win_compat"   # <openssl/sha.h> shim
         ${AVB}                                          # <libavb/avb_sha.h>
         ${AVB}/libavb
-        ${AVB}/libavb/sha
+        ${AVB_CRYPTO_DIR}
     )
     target_compile_definitions(lp_static PUBLIC AVB_COMPILATION)
     target_link_libraries(lp_static PUBLIC base_static log_static sparse_static)
@@ -472,7 +492,7 @@ target_link_libraries(fastboot_glue PUBLIC
 if(WIN32_BUILD)
     target_include_directories(fastboot_glue PUBLIC
         "${CMAKE_CURRENT_SOURCE_DIR}/shim/win_compat"
-        ${AVB} ${AVB}/libavb ${AVB}/libavb/sha)
+        ${AVB} ${AVB}/libavb ${AVB_CRYPTO_DIR})
     target_compile_definitions(fastboot_glue PUBLIC AVB_COMPILATION)
     target_link_libraries(fastboot_glue PUBLIC avb_sha_win)
 else()
@@ -511,6 +531,9 @@ add_library(fastboot_static STATIC
     ${FASTBOOT}/util.cpp
     ${FASTBOOT}/vendor_boot_img_utils.cpp
     ${FASTBOOT}/task.cpp
+    # h2h_workaround.cpp: is_h2h_device(), which fastboot.cpp's
+    # list_devices_callback() calls since android17-release.
+    ${FASTBOOT}/h2h_workaround.cpp
     $<IF:$<BOOL:${WIN32_BUILD}>,${FASTBOOT}/usb_windows.cpp,${FASTBOOT}/usb_linux.cpp>
     # soong: windows -> usb_windows.cpp (AdbWinApi), linux -> usb_linux.cpp
     # (usbdevicefs). Both are the genuine upstream backends.
@@ -527,15 +550,18 @@ if(WIN32_BUILD)
     endif()
     # libavb's SHA256 impl backs the <openssl/sha.h> shim (sha256_impl.c +
     # avb_sysdeps_posix.c for avb_memcpy/avb_memset are dependency-free C;
-    # the same files soong builds into libavb).
+    # the same files soong builds into libavb). In the 26Q2 layout the impl
+    # includes "avb_crypto_ops_impl.h" from its own directory, so
+    # AVB_CRYPTO_DIR must be on the include path or avb_sha.h cannot even be
+    # parsed by the shim's users (lp_static, fastboot_glue).
     add_library(avb_sha_win STATIC
-        ${AVB}/libavb/sha/sha256_impl.c
+        ${AVB_CRYPTO_DIR}/sha256_impl.c
         ${AVB}/libavb/avb_sysdeps_posix.c
     )
     target_include_directories(avb_sha_win PUBLIC
         "${CMAKE_CURRENT_SOURCE_DIR}/shim/win_compat"   # <openssl/sha.h> shim
-        ${AVB} ${AVB}/libavb ${AVB}/libavb/sha)
-    target_compile_definitions(avb_sha_win PRIVATE AVB_COMPILATION)
+        ${AVB} ${AVB}/libavb ${AVB_CRYPTO_DIR})
+    target_compile_definitions(avb_sha_win PUBLIC AVB_COMPILATION)
 endif()
 target_compile_definitions(fastboot_static PUBLIC
     ANDROID_BASE_UNIQUE_FD_DISABLE_IMPLICIT_CONVERSION

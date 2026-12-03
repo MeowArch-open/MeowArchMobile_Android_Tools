@@ -1,9 +1,11 @@
 #!/bin/bash
 # Fetch the partial AOSP checkout adb-standalone compiles against.
 # ---------------------------------------------------------------------------
-# Creates ../aosp-adbd (shared with adbd-standalone and better_fastboot) with
-# the components the host adb client needs. Components already present are
-# left untouched, so the three projects can share one tree.
+# Creates ../aosp-adb with the components the host adb client needs. This is
+# adb-standalone's OWN tree: since platform-tools 37 its pins are the
+# 26Q2/android17-release ones, while adbd-standalone deliberately stays on the
+# 2025-03 pins (../aosp-adbd). better_fastboot has ../aosp-fastboot.
+# Override with AOSP_ROOT_DIR=<dir>.
 #
 # Repos fetched here (see README "Upstream" for the pinned SHAs):
 #   packages/modules/adb     the client itself + crypto/tls/pairing
@@ -35,15 +37,21 @@
 set -euo pipefail
 
 HERE="$(cd "$(dirname "$0")/.." && pwd)"
-AOSP="${AOSP_ROOT_DIR:-$HERE/../aosp-adbd}"
+AOSP="${AOSP_ROOT_DIR:-$HERE/../aosp-adb}"
 mkdir -p "$AOSP"
 
 fetch() {  # fetch <path-in-tree> <url> <pinned-sha>
     local path="$1" url="$2" sha="$3"
-    if [ -d "$AOSP/$path/.git" ]; then
+    # A cached or half-finished tree is only reusable if it sits at the pin:
+    # an interrupted clone leaves the directory (and maybe .git) behind but
+    # no checkout, and a stale pin would otherwise compile against the wrong
+    # sources. Anything else is cleared and fetched again.
+    if [ -d "$AOSP/$path/.git" ] \
+       && [ "$(git -C "$AOSP/$path" rev-parse HEAD 2>/dev/null)" = "$sha" ]; then
         echo "==> $path: exists"
         return
     fi
+    rm -rf "$AOSP/$path"
     echo "==> $path @ ${sha:0:12}"
     if git init -q "$AOSP/$path" \
        && git -C "$AOSP/$path" remote add origin "$url" \
@@ -57,31 +65,32 @@ fetch() {  # fetch <path-in-tree> <url> <pinned-sha>
     git -C "$AOSP/$path" checkout -q "$sha"
 }
 
-fetch packages/modules/adb https://android.googlesource.com/platform/packages/modules/adb 1cf2f017d312f73b3dc53bda85ef2610e35a80e9
-fetch system/core         https://android.googlesource.com/platform/system/core         a3b721a32242006b59cb12bd62c9133632af3a2d
-fetch system/libbase      https://android.googlesource.com/platform/system/libbase      6d19b5c690fa4220c10e42c2326150bbd4d4b7bb
-fetch system/logging      https://android.googlesource.com/platform/system/logging       bcac7c30d88a3773a7c0bc9f5617a23a886331fd
-fetch system/libziparchive https://android.googlesource.com/platform/system/libziparchive 3861cb86976b51f61193255f61b7bcf99c5f2918
-fetch external/fmtlib     https://android.googlesource.com/platform/external/fmtlib     97ceae9d27415d6444f3e24f491da8ed6902ecfa
-fetch external/googletest https://android.googlesource.com/platform/external/googletest cbeab5d01811d23ea488efc07f2c31f7c53024e2
-fetch external/boringssl  https://android.googlesource.com/platform/external/boringssl  ff82e866658b678df9ae4aac825828ce45b50209
-fetch external/protobuf   https://android.googlesource.com/platform/external/protobuf   c8206780937dba60e53ce2fef7cc57c50439c30b
-fetch external/libusb     https://android.googlesource.com/platform/external/libusb     7b5267099855d320f6013d667d113e3619f18bf5
+fetch packages/modules/adb https://android.googlesource.com/platform/packages/modules/adb 9084198a2d4b0f6a0f174260fb42da33485b684d
+fetch system/core         https://android.googlesource.com/platform/system/core         545d2487e38192a2ce25040897ced877cf6b4f53
+fetch system/fs/fs_mgr     https://android.googlesource.com/platform/system/fs/fs_mgr    157112fcbaa00b6e84c63146cfde249c56cd652c
+fetch system/libbase      https://android.googlesource.com/platform/system/libbase      fef4173e19d97cd4b4fc09a06bccbf800d0d3937
+fetch system/logging      https://android.googlesource.com/platform/system/logging       d35ba620451b28512f46ebb5421f783fd77968d5
+fetch system/libziparchive https://android.googlesource.com/platform/system/libziparchive bdd41f9c99400f241363b035eb64ad3d5f063c82
+fetch external/fmtlib     https://android.googlesource.com/platform/external/fmtlib     e3bef0ad2e9d4ea38ba3b4b2b59e0514f7025fed
+fetch external/googletest https://android.googlesource.com/platform/external/googletest 9bcfc87429e9a9e02ccf2b8424b748f05c4842a5
+fetch external/boringssl  https://android.googlesource.com/platform/external/boringssl  0cd1f6a94b670e6b61af95a06e71e690ae8e3262
+fetch external/protobuf   https://android.googlesource.com/platform/external/protobuf   db06feae31e2a10ffc7ddaccd9e285ff7c13c0ab
+fetch external/libusb     https://android.googlesource.com/platform/external/libusb     70460fc2b43c3948f9caae1fd4eacd2d666a872b
 
 # Compression / zip / deflate. Needed only for the Windows cross build (Linux
 # links the distro's libraries), but fetched unconditionally so one checkout
 # serves both and the two builds cannot drift.
-fetch external/zlib       https://android.googlesource.com/platform/external/zlib       f29fc757b1f27c182f36790eb0ccc6cf8ec27e8e
-fetch external/lz4        https://android.googlesource.com/platform/external/lz4        f2a717445d3a8a1aaa5aeef1cb2e9a4bc739e9b1
-fetch external/zstd       https://android.googlesource.com/platform/external/zstd       415469b3387190483d00ed838165d022d86cb899
-fetch external/brotli     https://android.googlesource.com/platform/external/brotli     e6b1ca20ff13da592055bbbc4f907c68ae8931d2
+fetch external/zlib       https://android.googlesource.com/platform/external/zlib       8731e6760935ad5289fd64c37d28155a0fa289e3
+fetch external/lz4        https://android.googlesource.com/platform/external/lz4        734e07032602e9a72fcc9701028b0aee45147fcd
+fetch external/zstd       https://android.googlesource.com/platform/external/zstd       3c0442c12d0f0b612a8869754a3fdf22bf16ef33
+fetch external/brotli     https://android.googlesource.com/platform/external/brotli     a927860e79169483cd0ae4f8ad52937bd2c6d377
 
 # development repo — SPARSE: only host/windows/usb (adb_api.h for
 # usb_windows.cpp) and host/windows/prebuilt/usb (Google's prebuilt
 # AdbWinApi.dll/.a + AdbWinUsbApi.dll). The Windows build falls back to
 # win-prebuilt/usb/ when this is absent, so it is optional but preferred: it
 # is the same content soong links into the official adb.exe.
-DEVELOPMENT_SHA=88f7870b2c652922dc2afb01c076737e8bc50130
+DEVELOPMENT_SHA=4dafd114fab3c3d9543a5aff0ad097f479915176
 if [ -d "$AOSP/development/.git" ]; then
     echo "==> development: exists"
 else

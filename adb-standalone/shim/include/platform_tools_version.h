@@ -7,4 +7,4 @@
 // ship from the same pinned AOSP snapshot.
 #pragma once
 
-#define PLATFORM_TOOLS_VERSION "36.0.0"
+#define PLATFORM_TOOLS_VERSION "37.0.3"

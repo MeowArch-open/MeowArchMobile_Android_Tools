@@ -34,7 +34,9 @@
 cmake_minimum_required(VERSION 3.20)
 project(adbd-standalone LANGUAGES C CXX)
 
-set(CMAKE_CXX_STANDARD 20)
+# C++23 because libbase's file.cpp uses std::string::resize_and_overwrite(),
+# a C++23 member that libc++ hides below _LIBCPP_STD_VER >= 23.
+set(CMAKE_CXX_STANDARD 23)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(CMAKE_C_STANDARD 11)
 set(CMAKE_POSITION_INDEPENDENT_CODE ON)
@@ -260,7 +262,8 @@ target_compile_definitions(log_static PRIVATE
 # -------------------------------------------------------------- libbase
 # Full host subset from system/libbase's Android.bp (linux target).
 add_library(base_static STATIC
-    ${LIBBASE}/abi_compatibility.cpp
+    # abi_compatibility.cpp left libbase when the tree moved to android17-release
+    # (26Q2); nothing here ever called its one weak symbol.
     ${LIBBASE}/chrono_utils.cpp
     ${LIBBASE}/cmsg.cpp
     ${LIBBASE}/file.cpp

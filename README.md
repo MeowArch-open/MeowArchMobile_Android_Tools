@@ -27,8 +27,11 @@ userland, no soong:
   `flash-x` — flash a partition straight out of an OTA `payload.bin` without
   unpacking it first.
 
-All three compile the genuine AOSP sources in place from a shared partial checkout
-(`../aosp-adbd`, pinned SHAs — see each README's Upstream table).
+All three compile the genuine AOSP sources in place from a partial checkout
+(`aosp-adb/`, `aosp-adbd/`, `aosp-fastboot/` — one per project, pinned SHAs —
+see each README's Upstream table). Since platform-tools 37 adb and fastboot
+follow the 26Q2/android17-release generation while adbd-standalone stays on
+its 2025-03 tree, so the checkout directories are no longer shared.
 
 ## Quick start
 
@@ -72,7 +75,7 @@ adbd (x86_64 + aarch64 cross):
 adb (x86_64 Linux):
 
     cd adb-standalone
-    ./scripts/fetch-aosp.sh         # shares ../aosp-adbd
+    ./scripts/fetch-aosp.sh         # creates ../aosp-adb
     cmake -B build-native -G Ninja -DCMAKE_C_COMPILER=clang -DCMAKE_CXX_COMPILER=clang++
     cmake --build build-native -j$(nproc)
     makepkg -f
@@ -92,7 +95,7 @@ tree first, because protoc has to run on the build machine):
 fastboot (x86_64 Linux):
 
     cd better_fastboot
-    ./scripts/fetch-aosp.sh         # shares ../aosp-adbd with adbd-standalone
+    ./scripts/fetch-aosp.sh         # creates ../aosp-fastboot
     cmake -B build-native -G Ninja && cmake --build build-native -j$(nproc)
     makepkg -f
 
