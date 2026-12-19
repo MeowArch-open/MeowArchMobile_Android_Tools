@@ -53,7 +53,8 @@ jobs:
           # applies with fuzz in one place and silently never applies at all in
           # another, which is how the USB-FFS guard stayed in the tree.
           # Every build now runs patch --fuzz=0; this step proves that is safe
-          # for all fifteen patches across the three projects before CI builds.
+          # for all 23 patches across the three projects before CI builds.
+          # (23 patches: 6 adb + 13 adbd + 4 fastboot.)
           python3 scripts/check-patches.py
 
       - name: Configure & build (native)
@@ -110,6 +111,15 @@ jobs:
           name: adbd-x86_64
           path: adbd-standalone/build-native/adbd
           if-no-files-found: error
+
+      # The Windows cross build needs a protoc that runs on the build machine.
+      - name: Upload host protoc for the win32 cross build
+        uses: actions/upload-artifact@v4
+        with:
+          name: adbd-host-protoc
+          path: adbd-standalone/build-native/protobuf/protoc
+          if-no-files-found: error
+          retention-days: 1
 
   build-aarch64:
     # The real target: cross-compile to aarch64 glibc with the Arch cross
@@ -321,6 +331,14 @@ jobs:
           name: adb-meowarch-x86_64-pkg
           path: adb-standalone/adb-meowarch-*.pkg.tar.zst
           if-no-files-found: error
+
+      - name: Upload native adb client
+        uses: actions/upload-artifact@v4
+        with:
+          name: adb-x86_64
+          path: adb-standalone/build-native/adb
+          if-no-files-found: error
+          retention-days: 1
 
       # The Linux job builds protoc, which the win32 cross build needs (a cross
       # build cannot run a target-architecture protoc), so it is uploaded here
@@ -689,6 +707,287 @@ jobs:
           bash scripts/test-adb-wine.sh "$PWD/build-win32" "$PWD/../adbd-bin/adbd" 2>&1 \
             | tee wine.txt
           grep -qE '^== summary: [0-9]+ passed, 0 failed' wine.txt
+
+  build-adbd-windows:
+    # Windows adbd.exe: mingw-w64 i686 cross build, the same toolchain family
+    # adb-standalone's build-adb-windows uses (and soong uses for the official
+    # Windows host tools). Unlike the Linux daemon this one is TCP only: USB
+    # (FunctionFS) and epoll do not exist on Windows, shells go through
+    # CreateProcessW, and brotli/lz4/zstd are compiled from AOSP's external/
+    # checkouts because Arch has no mingw cross packages for them.
+    name: adbd.exe win32 (mingw cross)
+    needs: build-native
+    runs-on: ubuntu-latest
+    container:
+      image: archlinux:base-devel
+    timeout-minutes: 60
+    steps:
+      - name: Install build deps
+        run: |
+          # libc++/libc++abi are for the HOST protoc artifact downloaded from
+          # build-native (a Linux binary linked against libc++.so.1), not for
+          # anything this job compiles.
+          pacman -Syu --noconfirm --needed \
+            git cmake ninja make curl python \
+            libc++ libc++abi gcc-libs \
+            mingw-w64-gcc mingw-w64-crt mingw-w64-headers mingw-w64-winpthreads
+
+      - uses: actions/checkout@v4
+
+      - name: Download host protoc
+        uses: actions/download-artifact@v4
+        with:
+          name: adbd-host-protoc
+          path: host-tools
+
+      - name: Fetch AOSP sources (pinned; adds brotli/lz4/zstd for the win32 build)
+        working-directory: adbd-standalone
+        run: ./scripts/fetch-aosp.sh
+
+      - name: Configure & build (mingw-w64 i686 cross)
+        working-directory: adbd-standalone
+        run: |
+          set -x   # never fail silently: every check below prints its input
+          chmod +x ../host-tools/protoc
+          ../host-tools/protoc --version
+          cmake -B build-win32 -G Ninja -DCMAKE_BUILD_TYPE=Release \
+                -DCMAKE_TOOLCHAIN_FILE=cmake/mingw-i686.cmake \
+                -DADBD_USE_LIBCXX=OFF \
+                -DHOST_PROTOC="$PWD/../host-tools/protoc"
+          cmake --build build-win32 -j"$(nproc)"
+          # 32-bit PE. `file` spells the machine differently across versions
+          # ("Intel i386" on Arch, "Intel 80386" elsewhere) — accept both.
+          file build-win32/adbd.exe | tee /tmp/f.txt
+          grep -qiE 'PE32.*(i386|80386|x86)' /tmp/f.txt
+          # Self-contained: static libstdc++/libgcc/winpthread. Only Windows
+          # system DLLs may be imported.
+          i686-w64-mingw32-objdump -p build-win32/adbd.exe \
+            | grep 'DLL Name' | tee /tmp/dlls.txt
+          if grep -qiE 'libstdc|libgcc|libwinpthread' /tmp/dlls.txt; then
+            echo "static runtimes leaked into imports"; exit 1
+          fi
+          # The Windows entry point is -municode's wmain(), and the patch
+          # 0012 adb_open O_CREAT path must be compiled in (the wine suite
+          # below proves the behaviour; this proves the binary carries it).
+          i686-w64-mingw32-nm build-win32/adbd.exe | grep -q '_wmain'
+          i686-w64-mingw32-strings build-win32/adbd.exe \
+            | grep -q 'adbd listening on'
+
+      - name: Upload Windows artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: adbd-meowarch-win32
+          path: adbd-standalone/build-win32/adbd.exe
+          if-no-files-found: error
+
+  build-adbd-windows-arm64:
+    # Windows on ARM64 adbd.exe. Microsoft's ARM64 platform-tools are MSVC
+    # builds, which cannot compile adb's POSIX-flavored sources, so this uses
+    # llvm-mingw's clang (aarch64-w64-mingw32) with libc++, the same stdlib
+    # the Linux build links. The ARM64 exe cannot run under an x86_64 wine, so
+    # this job proves the binary's shape (machine, static libc++, wmain entry,
+    # -municode startup) and test-adbd-windows-wine-llvm below proves the
+    # clang+libc++ configuration itself by running an i686 build of it.
+    name: adbd.exe arm64 (llvm-mingw cross)
+    needs: build-native
+    runs-on: ubuntu-latest
+    container:
+      image: archlinux:base-devel
+    timeout-minutes: 60
+    steps:
+      - name: Install build deps
+        run: |
+          pacman -Syu --noconfirm --needed \
+            git cmake ninja make curl python xz \
+            libc++ libc++abi gcc-libs
+
+      - uses: actions/checkout@v4
+
+      - name: Download host protoc
+        uses: actions/download-artifact@v4
+        with:
+          name: adbd-host-protoc
+          path: host-tools
+
+      - name: Fetch AOSP sources (pinned; adds brotli/lz4/zstd for the win32 build)
+        working-directory: adbd-standalone
+        run: ./scripts/fetch-aosp.sh
+
+      - name: Install llvm-mingw
+        run: |
+          set -x
+          LLVM_MINGW_RELEASE=20261215
+          curl -fL -o /tmp/llvm-mingw.tar.xz \
+            "https://github.com/mstorsjo/llvm-mingw/releases/download/${LLVM_MINGW_RELEASE}/llvm-mingw-${LLVM_MINGW_RELEASE}-ucrt-ubuntu-22.04-x86_64.tar.xz"
+          mkdir -p /opt/llvm-mingw
+          tar -xJf /tmp/llvm-mingw.tar.xz -C /opt/llvm-mingw --strip-components=1
+          /opt/llvm-mingw/bin/aarch64-w64-mingw32-clang --version
+
+      - name: Configure & build (llvm-mingw aarch64 cross)
+        working-directory: adbd-standalone
+        run: |
+          set -x   # never fail silently: every check below prints its input
+          chmod +x ../host-tools/protoc
+          ../host-tools/protoc --version
+          cmake -B build-win-arm64 -G Ninja -DCMAKE_BUILD_TYPE=Release \
+                -DCMAKE_TOOLCHAIN_FILE=cmake/mingw-aarch64.cmake \
+                -DLLVM_MINGW=/opt/llvm-mingw \
+                -DADBD_USE_LIBCXX=ON \
+                -DHOST_PROTOC="$PWD/../host-tools/protoc"
+          cmake --build build-win-arm64 -j"$(nproc)"
+          # 64-bit PE for ARM64.
+          file build-win-arm64/adbd.exe | tee /tmp/f.txt
+          grep -qiE 'PE32\+.*(Aarch64|ARM64)' /tmp/f.txt
+          # Self-contained: only Windows system DLLs may be imported (KERNEL32,
+          # ADVAPI32, USER32, SHELL32, WS2_32, gdi32, userenv, iphlpapi and the
+          # ucrt api-ms-win-crt-* sets).
+          /opt/llvm-mingw/bin/llvm-objdump -p build-win-arm64/adbd.exe \
+            | grep 'DLL Name' | tee /tmp/dlls.txt
+          if grep -viE 'Name: (KERNEL32|ADVAPI32|USER32|SHELL32|WS2_32|GDI32|USERENV|IPHLPAPI|api-ms-win-crt-)' /tmp/dlls.txt; then
+            echo "unexpected DLL imports"; exit 1
+          fi
+          # wmain() must be linked in, and -municode must have selected the
+          # unicode CRT startup (without it adbd.exe dies on a missing
+          # _wenviron at startup).
+          /opt/llvm-mingw/bin/aarch64-w64-mingw32-nm build-win-arm64/adbd.exe \
+            | grep -qE ' T wmain$'
+          /opt/llvm-mingw/bin/llvm-objdump -d --section=.text build-win-arm64/adbd.exe \
+            | grep -q '__wsetargv'
+          /opt/llvm-mingw/bin/aarch64-w64-mingw32-strings build-win-arm64/adbd.exe \
+            | grep -q 'adbd listening on'
+
+      - name: Upload Windows ARM64 artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: adbd-meowarch-win-arm64
+          path: adbd-standalone/build-win-arm64/adbd.exe
+          if-no-files-found: error
+
+  test-adbd-windows-wine-llvm:
+    # An i686 build through the SAME llvm-mingw clang + libc++ configuration
+    # as build-adbd-windows-arm64, run under wine. ARM64 PE cannot execute on
+    # an x86_64 wine, so this is what proves the clang/libc++ side of the
+    # Windows build end to end (the GCC i686 build has its own suite above).
+    name: adbd.exe e2e (llvm-mingw i686 control, wine)
+    needs: [build-adb, build-native]
+    runs-on: ubuntu-latest
+    container:
+      image: archlinux:base-devel
+    timeout-minutes: 45
+    steps:
+      - name: Install deps and llvm-mingw
+        run: |
+          pacman -Syu --noconfirm --needed \
+            git cmake ninja make curl python xz wine libc++ libc++abi \
+            mingw-w64-gcc mingw-w64-crt mingw-w64-headers mingw-w64-winpthreads
+          LLVM_MINGW_RELEASE=20261215
+          curl -fL -o /tmp/llvm-mingw.tar.xz \
+            "https://github.com/mstorsjo/llvm-mingw/releases/download/${LLVM_MINGW_RELEASE}/llvm-mingw-${LLVM_MINGW_RELEASE}-ucrt-ubuntu-22.04-x86_64.tar.xz"
+          mkdir -p /opt/llvm-mingw
+          tar -xJf /tmp/llvm-mingw.tar.xz -C /opt/llvm-mingw --strip-components=1
+
+      - uses: actions/checkout@v4
+
+      - name: Download host protoc
+        uses: actions/download-artifact@v4
+        with:
+          name: adbd-host-protoc
+          path: host-tools
+
+      - name: Download native adb client
+        uses: actions/download-artifact@v4
+        with:
+          name: adb-x86_64
+          path: adb-client
+
+      - name: Fetch AOSP sources (pinned)
+        working-directory: adbd-standalone
+        run: ./scripts/fetch-aosp.sh
+
+      - name: Build i686 control with llvm-mingw
+        working-directory: adbd-standalone
+        run: |
+          set -x
+          # The aarch64 toolchain file with the target swapped to i686: the
+          # same clang, libc++, -static, -municode and win32.cmake flags.
+          sed -e 's/CMAKE_SYSTEM_PROCESSOR aarch64/CMAKE_SYSTEM_PROCESSOR x86/' \
+              -e 's/aarch64-w64-mingw32/i686-w64-mingw32/g' \
+              cmake/mingw-aarch64.cmake > /tmp/ctl-i686.cmake
+          cp cmake/mingw-aarch64.cmake /tmp/keep-aarch64.cmake
+          cp /tmp/ctl-i686.cmake cmake/mingw-aarch64.cmake
+          trap 'cp /tmp/keep-aarch64.cmake cmake/mingw-aarch64.cmake' EXIT
+          cmake -B build-win-i686-llvm -G Ninja -DCMAKE_BUILD_TYPE=Release \
+                -DCMAKE_TOOLCHAIN_FILE=cmake/mingw-aarch64.cmake \
+                -DLLVM_MINGW=/opt/llvm-mingw \
+                -DADBD_USE_LIBCXX=ON \
+                -DHOST_PROTOC="$PWD/../host-tools/protoc"
+          cmake --build build-win-i686-llvm -j"$(nproc)"
+          file build-win-i686-llvm/adbd.exe
+
+      - name: Run wine suite
+        run: |
+          chmod +x adbd-standalone/build-win-i686-llvm/adbd.exe
+          ADB=$(find adb-client -type f -name 'adb*' ! -name '*.pkg*' | head -1)
+          if [ -z "$ADB" ]; then echo "no adb client artifact"; exit 1; fi
+          chmod +x "$ADB"
+          export WINEDEBUG=-all
+          export WINEPREFIX="$PWD/.wineprefix"
+          export HOME="$PWD/.winehome"
+          mkdir -p "$WINEPREFIX" "$HOME"
+          bash adbd-standalone/scripts/test-adbd-wine.sh \
+            "$PWD/adbd-standalone/build-win-i686-llvm/adbd.exe" "$PWD/$ADB" 2>&1 \
+            | tee /tmp/adbd-wine-llvm.log
+          grep -q '== summary: 12 passed, 0 failed, 0 skipped ==' /tmp/adbd-wine-llvm.log
+
+  test-adbd-windows-wine:
+    # Runs adbd.exe under wine in the Arch container and drives it from the
+    # native Linux adb client built by build-adb. That exercises the Windows
+    # daemon end to end: WS2_32 listener, sysdeps_win32 FD indirection, the
+    # CreateProcessW shell service, file-sync push/pull/recursive/overwrite
+    # (including patch 0012's adb_open O_CREAT path) and forward.
+    name: adbd.exe e2e (wine vs native adb client)
+    needs: [build-adbd-windows, build-adb]
+    runs-on: ubuntu-latest
+    container:
+      image: archlinux:base-devel
+    timeout-minutes: 45
+    steps:
+      - name: Install wine
+        run: |
+          # Arch's wine is one package covering both 64-bit and WoW64 32-bit PE.
+          # libc++/libc++abi are for the downloaded native adb client if it
+          # links them; harmless when it does not.
+          pacman -Syu --noconfirm --needed wine python libc++ libc++abi
+
+      - uses: actions/checkout@v4
+
+      - name: Download adbd.exe
+        uses: actions/download-artifact@v4
+        with:
+          name: adbd-meowarch-win32
+          path: adbd-standalone/build-win32
+
+      - name: Download native adb client
+        uses: actions/download-artifact@v4
+        with:
+          name: adb-x86_64
+          path: adb-client
+
+      - name: Run wine suite
+        run: |
+          chmod +x adbd-standalone/build-win32/adbd.exe
+          ADB=$(find adb-client -type f -name 'adb*' ! -name '*.pkg*' | head -1)
+          if [ -z "$ADB" ]; then echo "no adb client artifact"; exit 1; fi
+          chmod +x "$ADB"
+          # wine refuses a HOME it does not own; give it a prefix of its own.
+          export WINEDEBUG=-all
+          export WINEPREFIX="$PWD/.wineprefix"
+          export HOME="$PWD/.winehome"
+          mkdir -p "$WINEPREFIX" "$HOME"
+          bash adbd-standalone/scripts/test-adbd-wine.sh \
+            "$PWD/adbd-standalone/build-win32/adbd.exe" "$PWD/$ADB" 2>&1 \
+            | tee /tmp/adbd-wine.log
+          grep -q '== summary: 12 passed, 0 failed, 0 skipped ==' /tmp/adbd-wine.log
 
   build-fastboot:
     # Standalone build of AOSP's official host fastboot tool (the real

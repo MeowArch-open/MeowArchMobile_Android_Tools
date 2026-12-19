@@ -1,0 +1,169 @@
+From: MeowArchMobile adbd standalone build
+Subject: [PATCH] daemon/file_sync_service.cpp: Windows path and open semantics
+
+- secure_mkdirs(): accept drive-relative ('C:\...') paths and keep the
+  trailing separator after each component;
+- do_list(): join with OS_PATH_SEPARATOR so the trailing separator makes
+  the Windows adb_stat() treat the entry as a directory candidate;
+- handle_send_file(): adb_open() is CreateFileW(OPEN_EXISTING) with no
+  O_CREAT/O_EXCL; open with create and retry after secure_mkdirs(), and
+  FlushFileBuffers() before closing the just-written file;
+- handle_send_link(): mingw has no symlink(); consume the protocol and
+  answer "symlinks not supported on Windows" (a dry run still succeeds).
+
+--- a/daemon/file_sync_service.cpp
++++ b/daemon/file_sync_service.cpp
+@@ -65,7 +65,9 @@
+ 
+ using android::base::borrowed_fd;
+ using android::base::Dirname;
++#if !defined(_WIN32)
+ using android::base::Realpath;
++#endif
+ using android::base::StringPrintf;
+ 
+ // TODO(b/346842318): Delete this function once we no longer need compatibility with < V.
+@@ -107,9 +109,24 @@
+ }
+ 
+ static bool secure_mkdirs(const std::string& path) {
++#if defined(_WIN32)
++    // Windows paths are drive-relative ('C:\...') or relative to the adbd
++    // process; neither starts with a Unix root. Accept both, because the
++    // daemon is free to create a pushed directory path it was handed.
++    if (path.empty()) return false;
++#else
+     if (path[0] != '/') return false;
+-
++#endif
++
++#if defined(_WIN32)
++    // Pushing to a directory that does not exist yet hands this function a
++    // Windows path ('Z:\tmp\newdir\deep'), whose components are separated
++    // by '\' — splitting only on '/' makes the whole path one component and
++    // _wmkdir() then fails with ENOENT because its parent is missing.
++    std::vector<std::string> path_components = android::base::Split(path, OS_PATH_SEPARATORS);
++#else
+     std::vector<std::string> path_components = android::base::Split(path, "/");
++#endif
+     std::string partial_path;
+     for (const auto& path_component : path_components) {
+         uid_t uid = -1;
+@@ -121,10 +138,19 @@
+             continue;
+         }
+ 
++#if defined(_WIN32)
++        // Keep the separator after every component. sysdeps/win32/stat.cpp
++        // works around stat() failing on a trailing separator by stripping it
++        // only when the directory itself is asked for; joining with "\"
++        // here is just path normalisation.
++        partial_path += path_component;
++        partial_path += OS_PATH_SEPARATOR;
++#else
+         if (partial_path.empty() || partial_path.back() != OS_PATH_SEPARATOR) {
+             partial_path += OS_PATH_SEPARATOR;
+         }
+         partial_path += path_component;
++#endif
+ 
+         if (should_use_fs_config(partial_path)) {
+             adbd_fs_config(partial_path.c_str(), true, nullptr, &uid, &gid, &mode, &capabilities);
+@@ -222,7 +248,10 @@
+         memset(&msg, 0, sizeof(msg));
+         msg.id = msg_id;
+ 
+-        std::string filename(StringPrintf("%s/%s", path, de->d_name));
++        // A trailing separator makes adb_stat() (the Windows stat wrapper)
++        // strip it and try the directory itself, so the listing sees the
++        // correct mode for a directory. Harmless on Unix.
++        std::string filename(StringPrintf("%s%c%s", path, OS_PATH_SEPARATOR, de->d_name));
+ 
+         struct stat st;
+         if (lstat(filename.c_str(), &st) == 0) {
+@@ -351,6 +380,15 @@
+             } else if (result == DecodeResult::MoreOutput) {
+                 continue;
+             } else if (result == DecodeResult::Done) {
++#if defined(_WIN32)
++                // The sync protocol has no "close" command, so the fd is
++                // closed by this function's own scope right after this. Flush
++                // first: a client that re-pushes or renames the just-written
++                // file immediately would otherwise share our buffered writes.
++                if (fd != -1) {
++                    FlushFileBuffers(adb_get_os_handle(fd));
++                }
++#endif
+                 return true;
+             } else {
+                 LOG(FATAL) << "invalid DecodeResult: " << static_cast<int>(result);
+@@ -386,6 +424,11 @@
+             SendSyncFailErrno(s, "couldn't create file");
+             goto fail;
+         } else {
++#if defined(_WIN32)
++            // fchown() is a no-op stub on Windows (compat.h), so this branch
++            // cannot be taken; Realpath()/S_ISGID are POSIX-only anyway.
++            fchown(fd.get(), uid, gid);
++#else
+             if (fchown(fd.get(), uid, gid) == -1) {
+                 struct stat st;
+                 std::string real_path;
+@@ -398,6 +441,7 @@
+                     goto fail;
+                 }
+             }
++#endif
+ 
+ #if defined(__ANDROID__)
+             // Not all filesystems support setting SELinux labels. http://b/23530370.
+@@ -464,9 +508,46 @@
+ }
+ 
+ #if defined(_WIN32)
+-extern bool handle_send_link(int s, const std::string& path,
+-                             uint32_t* timestamp, std::vector<char>& buffer)
+-        __attribute__((error("no symlinks on Windows")));
++// Windows has no symlinks in the POSIX sense (and mingw declares symlink()
++// as an error), so a push of one cannot be honoured. The caller has already
++// sent ID_DATA with the target and will send ID_DONE; consume them, remove a
++// stale copy at the destination if one is there, and answer with the same
++// failure any other unsupported operation gets. A dry run just acknowledges.
++static bool handle_send_link(int s, const std::string& path, uint32_t* timestamp, bool dry_run,
++                             std::vector<char>& buffer) {
++    syncmsg msg;
++
++    if (!ReadFdExactly(s, &msg.data, sizeof(msg.data))) return false;
++
++    if (msg.data.id != ID_DATA) {
++        SendSyncFail(s, "invalid data message: expected ID_DATA");
++        return false;
++    }
++
++    unsigned int len = msg.data.size;
++    if (len > buffer.size()) {
++        SendSyncFail(s, "oversize data message");
++        return false;
++    }
++    if (!ReadFdExactly(s, &buffer[0], len)) return false;
++
++    if (!ReadFdExactly(s, &msg.data, sizeof(msg.data))) return false;
++
++    if (msg.data.id != ID_DONE) {
++        SendSyncFail(s, "invalid data message: expected ID_DONE");
++        return false;
++    }
++
++    if (!dry_run) {
++        SendSyncFail(s, "symlinks not supported on Windows");
++        return false;
++    }
++
++    *timestamp = msg.data.size;
++    msg.status.id = ID_OKAY;
++    msg.status.msglen = 0;
++    return WriteFdExactly(s, &msg.status, sizeof(msg.status));
++}
+ #else
+ static bool handle_send_link(int s, const std::string& path, uint32_t* timestamp, bool dry_run,
+                              std::vector<char>& buffer) {

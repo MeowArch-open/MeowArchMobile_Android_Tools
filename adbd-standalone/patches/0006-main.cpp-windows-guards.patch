@@ -1,0 +1,47 @@
+From: MeowArchMobile adbd standalone build
+Subject: [PATCH] daemon/main.cpp: Windows build guards
+
+Three host-only pieces of daemon/main.cpp do not exist in a mingw build:
+- <sys/capability.h> and <sys/prctl.h> (drop_privileges() is Linux-only and
+  its body is #if defined(__ANDROID__)-guarded already);
+- the vsock: listener addresses (socket_spec.cpp only compiles the vsock
+  listener on Linux; the listener thread would retry forever);
+- the USB-FFS block from patch 0003 is already out on _WIN32.
+ADBD_PORT from patch 0002 works unchanged (getenv is adb_getenv there).
+
+--- a/daemon/main.cpp
++++ b/daemon/main.cpp
+@@ -24,8 +24,12 @@
+ #include <signal.h>
+ #include <stdio.h>
+ #include <stdlib.h>
++#if !defined(_WIN32)
++// Linux capability/prctl headers: Android's drop_privileges() and the host's
++// USB-FFS bring-up are the only users, and neither exists in a Windows build.
+ #include <sys/capability.h>
+ #include <sys/prctl.h>
++#endif
+ 
+ #include <memory>
+ #include <vector>
+@@ -300,14 +304,20 @@
+             D("using tcp port=%d", port);
+             // Listen on TCP and VSOCK port specified by service.adb.tcp.port property.
+             addrs.push_back(android::base::StringPrintf("tcp:%d", port));
++#if !defined(_WIN32)
++            // vsock is a Linux-only transport; on Windows the listener thread
++            // would just retry "vsock is only supported on linux" forever.
+             addrs.push_back(android::base::StringPrintf("vsock:%d", port));
++#endif
+             setup_adb(addrs);
+         } else if (!is_usb) {
+             // Listen on default port.
+             addrs.push_back(
+                     android::base::StringPrintf("tcp:%d", DEFAULT_ADB_LOCAL_TRANSPORT_PORT));
++#if !defined(_WIN32)
+             addrs.push_back(
+                     android::base::StringPrintf("vsock:%d", DEFAULT_ADB_LOCAL_TRANSPORT_PORT));
++#endif
+             setup_adb(addrs);
+         }
+     } else {

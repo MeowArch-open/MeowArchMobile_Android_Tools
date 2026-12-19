@@ -1,0 +1,111 @@
+From: MeowArchMobile adbd standalone build
+Subject: [PATCH] sysdeps: implement setenv()/unsetenv() on Windows
+
+sysdeps.h replaced setenv/unsetenv with link-error names. Two callers
+need them: adbd_main() sets EXTERNAL_STORAGE when ADB_EXTERNAL_STORAGE is
+given, and adb_trace.cpp's ANDROID_LOG_TAGS handling sets/unsets its own
+env. Implement both in sysdeps_win32.cpp over SetEnvironmentVariableW
+(UTF-16, converted with libbase's UTF8ToWide), keeping the g_environ_utf8
+shadow that adb_getenv() reads in sync. Name matching is case-insensitive
+like the rest of Windows' environment. Declare them in sysdeps.h instead of
+mapping them (mingw has no declaration in <stdlib.h>).
+
+--- a/sysdeps.h
++++ b/sysdeps.h
+@@ -312,8 +312,12 @@
+ 
+ #define getenv adb_getenv
+ #define putenv putenv_utf8_not_yet_implemented
+-#define setenv setenv_utf8_not_yet_implemented
+-#define unsetenv unsetenv_utf8_not_yet_implemented
++// MeowArchMobile: setenv()/unsetenv() are real functions in sysdeps_win32.cpp
++// (over SetEnvironmentVariableW, keeping the g_environ_utf8 shadow in sync).
++// mingw's <stdlib.h> has no declaration for them, so declare them here; the
++// macros cannot expand inside their own declarations.
++extern "C" int setenv(const char* name, const char* value, int overwrite);
++extern "C" int unsetenv(const char* name);
+ 
+ #define getcwd adb_getcwd
+ 
+--- a/sysdeps_win32.cpp
++++ b/sysdeps_win32.cpp
+@@ -2990,6 +2990,79 @@
+     return it->second;
+ }
+ 
++// MeowArchMobile: setenv/unsetenv for the UTF-8 environment thunks in
++// sysdeps.h. Windows' environment is natively UTF-16 (SetEnvironmentVariableW),
++// so convert both arguments with the same utf8 helpers _init_env() uses, and
++// keep g_environ_utf8 (what adb_getenv() reads) in sync. The shadow map also
++// inherits to child processes via CreateProcessW's default environment.
++int setenv(const char* name, const char* value, int overwrite) {
++    if (name == nullptr || *name == '\0' || value == nullptr || strchr(name, '=') != nullptr) {
++        errno = EINVAL;
++        return -1;
++    }
++    const std::string key = ToLower(std::string(name));
++    if (!overwrite && g_environ_utf8.find(key) != g_environ_utf8.end()) {
++        return 0;
++    }
++
++    std::wstring wname;
++    std::wstring wvalue;
++    if (!android::base::UTF8ToWide(name, &wname) ||
++        !android::base::UTF8ToWide(value, &wvalue)) {
++        errno = EINVAL;
++        return -1;
++    }
++    if (!SetEnvironmentVariableW(wname.c_str(), wvalue.c_str())) {
++        // mingw's import libraries carry no _dosmaperr(), so map the errors
++        // SetEnvironmentVariableW can leave in GetLastError() here.
++        switch (GetLastError()) {
++            case ERROR_NOT_ENOUGH_MEMORY:
++                errno = ENOMEM;
++                break;
++            default:
++                errno = EINVAL;
++                break;
++        }
++        return -1;
++    }
++
++    char* value_dup = strdup(value);
++    auto it = g_environ_utf8.find(key);
++    if (it != g_environ_utf8.end()) {
++        free(it->second);
++        it->second = value_dup;
++    } else {
++        g_environ_utf8.insert({key, value_dup});
++    }
++    return 0;
++}
++
++int unsetenv(const char* name) {
++    if (name == nullptr || *name == '\0' || strchr(name, '=') != nullptr) {
++        errno = EINVAL;
++        return -1;
++    }
++    const std::string key = ToLower(std::string(name));
++    std::wstring wname;
++    if (!android::base::UTF8ToWide(name, &wname)) {
++        errno = EINVAL;
++        return -1;
++    }
++    // SetEnvironmentVariableW(name, NULL) deletes the variable; failing with
++    // ERROR_ENVVAR_NOT_FOUND just means it was not set, which is still success.
++    if (!SetEnvironmentVariableW(wname.c_str(), nullptr) &&
++        GetLastError() != ERROR_ENVVAR_NOT_FOUND) {
++        errno = EINVAL;
++        return -1;
++    }
++    auto it = g_environ_utf8.find(key);
++    if (it != g_environ_utf8.end()) {
++        free(it->second);
++        g_environ_utf8.erase(it);
++    }
++    return 0;
++}
++
+ // Version of getcwd() that returns the current working directory in UTF-8.
+ char* adb_getcwd(char* buf, int size) {
+     wchar_t* wbuf = _wgetcwd(nullptr, 0);

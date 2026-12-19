@@ -1,0 +1,31 @@
+From: MeowArchMobile adbd standalone build
+Subject: [PATCH] adb.cpp / adb_io.cpp: Windows include guards
+
+<sys/capability.h>, <sys/mount.h> (adb.cpp, !ADB_HOST block) and
+<sys/socket.h>/<sys/un.h> (adb_io.cpp) do not exist in mingw; the code that
+needs the types goes through sysdeps.h on Windows.
+
+--- a/adb.cpp
++++ b/adb.cpp
+@@ -64,8 +64,10 @@
+ #include "transport.h"
+ 
+ #if !ADB_HOST
++#if !defined(_WIN32)
+ #include <sys/capability.h>
+ #include <sys/mount.h>
++#endif
+ #include <android-base/properties.h>
+ using namespace std::chrono_literals;
+ 
+--- a/adb_io.cpp
++++ b/adb_io.cpp
+@@ -20,7 +20,7 @@
+ 
+ #include <unistd.h>
+ 
+-#if !ADB_HOST
++#if !ADB_HOST && !defined(_WIN32)
+ #include <sys/socket.h>
+ #include <sys/un.h>
+ #endif

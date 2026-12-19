@@ -1,0 +1,85 @@
+From: MeowArchMobile adbd standalone build
+Subject: [PATCH] sysdeps_win32.cpp: honour O_CREAT/O_EXCL/O_TRUNC in adb_open()
+
+adb_open() on Windows ended in a switch over the raw option word that
+only accepted O_RDONLY/O_WRONLY/O_RDWR, so O_CREAT from adb_open_mode()
+(whose mode argument sysdeps.h drops on Windows) hit the default case and
+returned EINVAL. Every adb push of a new file failed with
+"remote couldn't create file: Invalid argument".
+
+Strip and translate the POSIX creation flags into CreateFileW's creation
+disposition, and report ERROR_FILE_EXISTS as EEXIST (upstream expected the
+EEXIST retry in file_sync_service.cpp to work). ERROR_PATH_NOT_FOUND becomes
+ENOENT, which is what open(2) reports for a missing parent and what
+handle_send_file() checks before calling secure_mkdirs().
+
+--- a/sysdeps_win32.cpp
++++ b/sysdeps_win32.cpp
+@@ -344,9 +344,30 @@
+ 
+     DWORD desiredAccess = 0;
+     DWORD shareMode = FILE_SHARE_READ | FILE_SHARE_WRITE;
++    DWORD creationDisposition = OPEN_EXISTING;
++    DWORD attributes = 0;
+ 
+     // CreateFileW is inherently O_CLOEXEC by default.
+     options &= ~O_CLOEXEC;
++
++    // adb_open_mode() (sysdeps.h) forwards the flags but drops the mode, so
++    // O_CREAT is the only way a caller can ask for creation, and upstream's
++    // switch then rejects it as "invalid options": every file_sync push of a
++    // new file failed with EINVAL. Translate the POSIX creation flags into
++    // CreateFileW's creation disposition.
++    if ((options & (O_CREAT | O_EXCL | O_TRUNC)) != 0) {
++        const bool create = (options & O_CREAT) != 0;
++        const bool exclusive = (options & O_EXCL) != 0;
++        const bool truncate = (options & O_TRUNC) != 0;
++        options &= ~(O_CREAT | O_EXCL | O_TRUNC);
++        if (create) {
++            creationDisposition =
++                    exclusive ? CREATE_NEW : (truncate ? CREATE_ALWAYS : OPEN_ALWAYS);
++        } else if (truncate) {
++            creationDisposition = TRUNCATE_EXISTING;
++        }
++        attributes = FILE_ATTRIBUTE_NORMAL;
++    }
+ 
+     switch (options) {
+         case O_RDONLY:
+@@ -373,8 +394,8 @@
+     if (!android::base::UTF8ToWide(path, &path_wide)) {
+         return -1;
+     }
+-    f->fh_handle =
+-        CreateFileW(path_wide.c_str(), desiredAccess, shareMode, nullptr, OPEN_EXISTING, 0, nullptr);
++    f->fh_handle = CreateFileW(path_wide.c_str(), desiredAccess, shareMode, nullptr,
++                               creationDisposition, attributes, nullptr);
+ 
+     if (f->fh_handle == INVALID_HANDLE_VALUE) {
+         const DWORD err = GetLastError();
+@@ -386,9 +407,24 @@
+                 errno = ENOENT;
+                 return -1;
+ 
++            case ERROR_FILE_EXISTS:
++            case ERROR_ALREADY_EXISTS:
++                D("file exists");
++                errno = EEXIST;
++                return -1;
++
+             case ERROR_PATH_NOT_FOUND:
++                // POSIX open() reports a missing parent as ENOENT, and
++                // file_sync_service.cpp relies on that to mkdir -p the
++                // destination before retrying (ENOTDIR sent it to "couldn't
++                // create file" instead).
+                 D("path not found");
+-                errno = ENOTDIR;
++                errno = ENOENT;
++                return -1;
++
++            case ERROR_ACCESS_DENIED:
++                D("access denied");
++                errno = EACCES;
+                 return -1;
+ 
+             default:

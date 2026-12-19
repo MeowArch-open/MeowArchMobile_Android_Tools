@@ -7,7 +7,9 @@ userland, no soong:
 
 * [`adbd-standalone/`](adbd-standalone/) — AOSP's **adbd** as a native glibc
   binary for **Arch Linux ARM (aarch64)**: TCP adb plus USB (FunctionFS).
-  Runs *on* the device.
+  Runs *on* the device. Also cross-built into a **Windows** `adbd.exe`
+  (mingw-w64 i686, TCP only: shell via `CreateProcessW`, full file sync) — see
+  that README's Windows section.
 * [`adb-standalone/`](adb-standalone/) — AOSP's host **adb** client
   (platform-tools' `adb`), built standalone for **x86_64 Linux**: real USB via
   libusb, TCP/`adb connect`, shell/sync/forward/pairing with brotli/lz4/zstd
@@ -69,6 +71,29 @@ adbd (x86_64 + aarch64 cross):
     cmake --build build-aarch64 -j$(nproc)
     CARCH=aarch64 makepkg -f
 
+adbd.exe (Windows, mingw-w64 cross — needs `mingw-w64-gcc`; build the native
+tree first, because protoc has to run on the build machine):
+
+    cd adbd-standalone
+    cmake -B build-win32 -G Ninja -DCMAKE_BUILD_TYPE=Release \
+          -DCMAKE_TOOLCHAIN_FILE=cmake/mingw-i686.cmake \
+          -DADBD_USE_LIBCXX=OFF \
+          -DHOST_PROTOC="$PWD/build-native/protobuf/protoc"
+    cmake --build build-win32
+    # build-win32/adbd.exe (TCP only; run with ADBD_NO_AUTH=1)
+    bash scripts/test-adbd-wine.sh   # wine suite vs the native adb client
+
+adbd.exe (Windows on ARM64, llvm-mingw clang + libc++ — Windows 10/11 arm64):
+
+    cd adbd-standalone
+    # unpack llvm-mingw 20261215 ucrt to /opt/llvm-mingw first (see README)
+    cmake -B build-win-arm64 -G Ninja -DCMAKE_BUILD_TYPE=Release \
+          -DCMAKE_TOOLCHAIN_FILE=cmake/mingw-aarch64.cmake \
+          -DADBD_USE_LIBCXX=ON \
+          -DHOST_PROTOC="$PWD/build-native/protobuf/protoc"
+    cmake --build build-win-arm64
+    # build-win-arm64/adbd.exe (PE32+ AArch64, static, TCP only)
+
 adb (x86_64 Linux):
 
     cd adb-standalone
@@ -108,9 +133,14 @@ bash/zsh/fish under both command names; regenerate manually with
 `mfastboot --shell-completion=bash|zsh|fish` (see better_fastboot/README.md).
 
 CI builds and smoke-tests all of it on every push (Linux native + aarch64
-cross, and both .exe files: `adb.exe`/`fastboot.exe` run natively on a
+cross, and all three .exe files: `adb.exe`/`fastboot.exe` run natively on a
 `windows-latest` runner, while `adb.exe` is additionally driven under wine in an
-Arch container against the native adbd so the real sync protocol is covered).
+Arch container against the native adbd so the real sync protocol is covered,
+and `adbd.exe` is driven under wine by the native adb client — both the GCC
+i686 build and an llvm-mingw i686 control of the Windows ARM64 configuration;
+the ARM64 `adbd.exe` itself cannot run under an x86_64 wine and is checked
+statically: PE32+ AArch64, static libc++ imports, `wmain` + `-municode`
+startup).
 
 ## License
 

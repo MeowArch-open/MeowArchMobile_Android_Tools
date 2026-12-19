@@ -1,0 +1,61 @@
+From: MeowArchMobile adbd standalone build
+Subject: [PATCH] daemon/auth.cpp: Windows build guards
+
+- <resolv.h> is absent in mingw (b64 helpers come from shim/win32_stubs.cpp);
+- /dev/urandom does not exist: generate the auth token with BoringSSL's
+  RAND_bytes(), which reaches the OS CSPRNG on Windows;
+- adbd_cloexec_auth_socket() uses android_get_control_socket() + fcntl(),
+  POSIX-only; wrap it in #if !defined(_WIN32).
+
+--- a/daemon/auth.cpp
++++ b/daemon/auth.cpp
+@@ -18,7 +18,9 @@
+ 
+ #include "sysdeps.h"
+ 
++#if !defined(_WIN32)
+ #include <resolv.h>
++#endif
+ #include <stdio.h>
+ #include <string.h>
+ 
+@@ -37,6 +39,7 @@
+ #include <android-base/strings.h>
+ #include <crypto_utils/android_pubkey.h>
+ #include <openssl/obj_mac.h>
++#include <openssl/rand.h>
+ #include <openssl/rsa.h>
+ #include <openssl/sha.h>
+ #include <openssl/ssl.h>
+@@ -191,13 +194,21 @@
+ }
+ 
+ static bool adbd_auth_generate_token(void* token, size_t token_size) {
++#if defined(_WIN32)
++    // /dev/urandom does not exist on Windows; BoringSSL's RAND_bytes reaches
++    // the OS CSPRNG (BCryptGenRandom / RtlGenRandom) on this platform.
++    return RAND_bytes(reinterpret_cast<unsigned char*>(token),
++                      static_cast<int>(token_size)) == 1;
++#else
+     FILE* fp = fopen("/dev/urandom", "re");
+     if (!fp) return false;
+     bool okay = (fread(token, token_size, 1, fp) == 1);
+     fclose(fp);
+     return okay;
+-}
+-
++#endif
++}
++
++#if !defined(_WIN32)
+ void adbd_cloexec_auth_socket() {
+     int fd = android_get_control_socket("adbd");
+     if (fd == -1) {
+@@ -206,6 +217,7 @@
+     }
+     fcntl(fd, F_SETFD, FD_CLOEXEC);
+ }
++#endif
+ 
+ static void adbd_auth_key_authorized(void* arg, uint64_t id) {
+     LOG(INFO) << "adb client " << id << " authorized";
