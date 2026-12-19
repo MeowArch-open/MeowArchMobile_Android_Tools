@@ -8,8 +8,8 @@ userland, no soong:
 * [`adbd-standalone/`](adbd-standalone/) — AOSP's **adbd** as a native glibc
   binary for **Arch Linux ARM (aarch64)**: TCP adb plus USB (FunctionFS).
   Runs *on* the device. Also cross-built into a **Windows** `adbd.exe`
-  (mingw-w64 i686, TCP only: shell via `CreateProcessW`, full file sync) — see
-  that README's Windows section.
+  (mingw-w64 i686 / llvm-mingw ARM64, TCP only: PowerShell `pwsh`-first shell
+  with ConPTY, full file sync) — see that README's Windows section.
 * [`adb-standalone/`](adb-standalone/) — AOSP's host **adb** client
   (platform-tools' `adb`), built standalone for **x86_64 Linux**: real USB via
   libusb, TCP/`adb connect`, shell/sync/forward/pairing with brotli/lz4/zstd

@@ -937,13 +937,13 @@ jobs:
           bash adbd-standalone/scripts/test-adbd-wine.sh \
             "$PWD/adbd-standalone/build-win-i686-llvm/adbd.exe" "$PWD/$ADB" 2>&1 \
             | tee /tmp/adbd-wine-llvm.log
-          grep -q '== summary: 12 passed, 0 failed, 0 skipped ==' /tmp/adbd-wine-llvm.log
+          grep -q '== summary: 13 passed, 0 failed, 0 skipped ==' /tmp/adbd-wine-llvm.log
 
   test-adbd-windows-wine:
     # Runs adbd.exe under wine in the Arch container and drives it from the
     # native Linux adb client built by build-adb. That exercises the Windows
     # daemon end to end: WS2_32 listener, sysdeps_win32 FD indirection, the
-    # CreateProcessW shell service, file-sync push/pull/recursive/overwrite
+    # pipe/ConPTY shell service (ADBD_SHELL=cmd.exe under wine), file-sync push/pull/recursive/overwrite
     # (including patch 0012's adb_open O_CREAT path) and forward.
     name: adbd.exe e2e (wine vs native adb client)
     needs: [build-adbd-windows, build-adb]
@@ -987,7 +987,7 @@ jobs:
           bash adbd-standalone/scripts/test-adbd-wine.sh \
             "$PWD/adbd-standalone/build-win32/adbd.exe" "$PWD/$ADB" 2>&1 \
             | tee /tmp/adbd-wine.log
-          grep -q '== summary: 12 passed, 0 failed, 0 skipped ==' /tmp/adbd-wine.log
+          grep -q '== summary: 13 passed, 0 failed, 0 skipped ==' /tmp/adbd-wine.log
 
   build-fastboot:
     # Standalone build of AOSP's official host fastboot tool (the real

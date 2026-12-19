@@ -43,7 +43,8 @@ llvm-mingw clang, TCP only — see [Windows](#windows)).
                               (adbd's auth callback surface, Apache-2.0), plus
                               adbd_auth_windows.cpp (inert on Windows)
     sources/shell/            shell_service_windows.cpp: CreateProcessW +
-                              socketpair shell service (replaces forkpty)
+                              pipes/ConPTY + socketpair shell service
+                              (replaces forkpty)
     scripts/fetch-aosp.sh     fetches the partial AOSP checkout (pinned SHAs)
                               into ../aosp-adbd
     scripts/make-sysroot.sh   assembles sysroot-aarch64/ (cross gcc glibc +
@@ -150,20 +151,39 @@ runs the same wine suite above.
 What the Windows build keeps and drops:
 
 * **Kept**: TCP listener (`ADBD_PORT`, default 5555), the adb smart-socket and
-  shell-v2 protocols, `adb shell` / `exec-out` (via `CreateProcessW` running the
-  command through `cmd.exe`), the full file-sync service (push, pull, recursive
-  transfers, all four compression codecs built from AOSP's
-  `external/{brotli,lz4,zstd}`), and `adb forward`/`reverse`.
+  shell-v2 protocols, `adb shell` / `exec-out`, the full file-sync service
+  (push, pull, recursive transfers, all four compression codecs built from
+  AOSP's `external/{brotli,lz4,zstd}`), and `adb forward`/`reverse`.
+* **Shell**: PowerShell, in this order — `pwsh.exe` (PowerShell 7, looked up in
+  `%ProgramFiles%\PowerShell\{7,7-preview,6}`, Chocolatey and then `PATH`) →
+  Windows PowerShell 5.1 → `cmd.exe`. `ADBD_SHELL=<path>` forces a shell.
+  A command runs through `-EncodedCommand` (UTF-16LE base64), so the client's
+  quoting reaches PowerShell exactly as sent, and a trailing
+  `if ($null -ne $LASTEXITCODE) { exit $LASTEXITCODE }` makes a native tool's
+  exit code visible to `adb shell`'s client. PowerShell stderr is merged into
+  stdout: non-interactive PowerShell emits CLIXML, not text.
+  The child's stdio is anonymous pipes (never SOCKET handles), pumped by
+  threads into the shell-v2 socketpair. `kIdCloseStdin` closes the stdin pipe
+  (a real EOF), and a client disconnect terminates the child.
+* **Interactive `adb shell`** (no command, with a terminal) gets a ConPTY
+  pseudo console on Windows 10 1809+, so echo, line editing and window-size
+  changes work; without ConPTY (older Windows, wine) it falls back to pipes
+  (no echo). `ADBD_SHELL_CONSOLE=1` forces the ConPTY path, e.g. to check it.
+  The shell runs with adbd's own token: on a Windows service or elevated
+  Administrator adbd, `adb shell` is elevated too; it never triggers a UAC
+  prompt on its own.
 * **Dropped or inert**: USB/FunctionFS transports, Linux epoll (uses
-  `fdevent_poll`), PTY terminal handling (no pty, so `shell` output uses
-  `\r\n`), symlinks in file sync (a push of a symlink is refused with
+  `fdevent_poll`), symlinks in file sync (a push of a symlink is refused with
   "symlinks not supported on Windows"), JDWP, framing/auth (the Windows auth
   callback is inert, so run with `ADBD_NO_AUTH=1`), and the Android-only
   service verbs (`root:`, `reboot:`, `tcpip:`, ...).
 * **Tested under wine** with the native Linux adb client as the peer:
   `scripts/test-adbd-wine.sh` covers listener attach, shell output/exit codes,
-  exec-out, push/pull (including creating missing parent directories and
+  exec-out, an interactive shell fed from piped stdin (ending on EOF instead
+  of hanging), push/pull (including creating missing parent directories and
   overwrite without a stale tail), recursive directory sync and forward.
+  Wine's `powershell.exe` is a no-op stub, so the suite runs the daemon with
+  `ADBD_SHELL=cmd.exe`.
 
 ## Run (on the device)
 

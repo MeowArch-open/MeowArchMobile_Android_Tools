@@ -72,7 +72,10 @@ echo "== 1. TCP listener =="
 # shadow of the UTF-16 environment (patch 0007).
 # No --device_banner override: the banner is what the client parses to decide
 # the transport state ("device::..." is a device, anything else is "host").
-ADBD_NO_AUTH=1 ADBD_PORT="$PORT" timeout 600 wine "$ADBD" \
+# ADBD_SHELL=cmd.exe: wine has no PowerShell 7 and its powershell.exe is a
+# no-op stub, so the daemon's pwsh -> powershell -> cmd.exe preference would
+# land on the stub. Real Windows uses pwsh/Windows PowerShell without this.
+ADBD_NO_AUTH=1 ADBD_PORT="$PORT" ADBD_SHELL=cmd.exe timeout 600 wine "$ADBD" \
     > "$LOG" 2>&1 &
 ADBD_PID=$!
 LISTENING=0
@@ -107,8 +110,8 @@ fi
 S="-s localhost:$PORT"
 
 echo "== 2. shell service (CreateProcessW) =="
-# cmd.exe writes CRLF, so compare with the line ending stripped; no PTY means
-# the output is exactly what the command printed.
+# Output goes through anonymous pipes into the shell-v2 protocol; cmd.exe
+# writes CRLF, so compare with the line ending stripped.
 OUT="$("$ADB" $S shell "echo win32-shell" 2>&1 | tr -d '\r\n')"
 if [ "$OUT" = "win32-shell" ]; then ok "shell runs a command and returns its output"
 else bad "shell output: $(echo "$OUT" | tr '\n' '|' | head -c 160)"; fi
@@ -121,6 +124,18 @@ else bad "exit code: expected 3, got $RC"; fi
 OUT="$("$ADB" $S exec-out "echo exec-out" 2>&1 | tr -d '\r\n')"
 if [ "$OUT" = "exec-out" ]; then ok "exec-out (raw, no protocol) works"
 else bad "exec-out: $(echo "$OUT" | tr '\n' '|' | head -c 160)"; fi
+
+# Interactive shell with piped stdin: the shell must read the commands, and
+# exit / EOF must end the session instead of hanging (kIdCloseStdin closes the
+# child's stdin pipe on the Windows side).
+printf 'echo from-stdin\r\nexit\r\n' | timeout 15 "$ADB" $S shell > "$TMP/stdin-shell.txt" 2>&1
+RC=$?
+OUT="$(tr -d '\r' < "$TMP/stdin-shell.txt")"
+if [ "$RC" = "0" ] && echo "$OUT" | grep -q "from-stdin"; then
+    ok "shell with piped stdin runs commands and exits on EOF"
+else
+    bad "piped stdin shell: rc=$RC out=$(echo "$OUT" | tr '\n' '|' | head -c 160)"
+fi
 
 echo "== 3. file_sync =="
 # $TMP is a host directory; inside wine it is a drive (the prefix's Z: maps to
